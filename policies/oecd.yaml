@@ -1,0 +1,23 @@
+# Signed below. If section 3 ("Data") of the terms changes, review it again and update the two
+# reviewed_ fields. Without them, nothing can be downloaded from this source or stored.
+source: oecd
+terms_url: https://www.oecd.org/en/about/terms-conditions.html
+terms_last_updated: 2024-07-01
+# SHA-256 of section 3 with all spaces removed. The live page and the archived copy of
+# 1 December 2026 gave the same value on 2026-12-20.
+terms_sha256: 9ab845dfc1f7f79ab1d26959caf95bcaf7f873356dfc60b59df0c026cdf7d909
+reviewed_by: Luke O West
+reviewed_on: 2026-12-20
+store: allow
+redistribute: allow       # US and UK target series only
+estimate: allow
+llm_use: ask              # decided in phase 8
+attribution: 'OECD (2026), "Short-term economic statistics revisions", OECD Data Explorer, https://data-explorer.oecd.org'
+pass_on_credit: true      # shared work must carry the credit and this same condition
+hosts: [sdmx.oecd.org]
+max_requests_per_hour: 20 # the published limit is 60
+min_seconds_between_requests: 5
+notes: >-
+  OECD asks users to check whether third parties own any of the data. The ownership fields for this
+  dataset are empty. The US and UK figures come from agencies that publish openly. Signing accepts
+  that remaining uncertainty.

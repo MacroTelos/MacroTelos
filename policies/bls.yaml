@@ -1,0 +1,15 @@
+# Used only to check that OECD's US series are what we think they are.
+# Signed below. If the terms change, review them again and update the two reviewed_ fields.
+source: bls
+terms_url: https://www.bls.gov/bls/linksite.htm
+reviewed_by: Luke O West
+reviewed_on: 2026-12-20
+store: allow
+redistribute: allow
+estimate: allow
+llm_use: ask
+attribution: "Source: U.S. Bureau of Labor Statistics"
+hosts: [api.bls.gov]
+max_requests_per_hour: 20 # the published limit is 25 a day without a key
+min_seconds_between_requests: 2
+notes: Public domain, except some images. Credit is requested.

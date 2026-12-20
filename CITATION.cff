@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use MacroTelos, please cite it as below. Data from OECD, ONS and other publishers must be credited separately: see DATA_LICENSES.md."
+type: software
+title: MacroTelos
+abstract: >-
+  An open-source macroeconomic intelligence engine for historical economic data, econometric
+  research and predictive modelling. The current release contains the data engine, which returns US
+  and UK economic series exactly as they were known on a past date. It contains no forecasting
+  models yet.
+authors:
+  - family-names: West
+    given-names: Luke O
+repository-code: "https://github.com/MacroTelos/MacroTelos"
+license: Apache-2.0
+version: 0.1.0.dev0
+keywords:
+  - macroeconomics
+  - real-time data
+  - data vintages
+  - econometrics
+  - reproducible research

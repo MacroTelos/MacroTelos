@@ -1,0 +1,21 @@
+# Signed below. If the terms change, review them again and update the two reviewed_ fields.
+# Without them, nothing can be downloaded from this source or stored.
+source: ons
+terms_url: https://www.ons.gov.uk/help/terms-conditions
+terms_last_updated: 2026-05-08
+reviewed_by: Luke O West
+reviewed_on: 2026-12-20
+store: allow
+redistribute: allow
+estimate: allow
+llm_use: ask
+attribution: "Source: Office for National Statistics licensed under the Open Government Licence v.3.0"
+pass_on_credit: false
+hosts: [www.ons.gov.uk]
+requires_contact: true    # a web page, set by each user. ONS: no name, username or personal email
+max_requests_per_hour: 400
+min_seconds_between_requests: 1.5  # the strictest published limit is 15 requests in 10 seconds
+notes: >-
+  The exemptions from the open licence are photographs, illustrations, videos and the general ones in
+  the licence itself, such as logos and personal data. Price, output and labour statistics are not
+  among them. Limits are from https://developer.ons.gov.uk/bots/, read on 2026-12-20.

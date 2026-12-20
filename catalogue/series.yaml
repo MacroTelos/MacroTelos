@@ -1,0 +1,151 @@
+# What each series measures. Evidence is in docs/DATA_SOURCES.md, section 2.
+# Labels from the source are not trusted: every definition names the national series that proves it.
+
+definitions:
+  - id: GBR.GDP
+    description: UK real GDP, seasonally adjusted
+    reference: {source: ons, already_a_rate: true, tolerance: 0.1, url: "https://www.ons.gov.uk/economy/grossdomesticproductgdp/timeseries/ihyq/qna/data"}
+  - id: USA.GDP
+    description: US real GDP, seasonally adjusted   # BEA needs a key, so this one is checked by hand
+  - id: GBR.RPI
+    description: UK Retail Prices Index, all items
+    reference: {source: ons, already_a_rate: true, tolerance: 0.1, url: "https://www.ons.gov.uk/economy/inflationandpriceindices/timeseries/czbh/mm23/data"}
+  - id: GBR.CPI
+    description: UK Consumer Prices Index, all items
+    reference: {source: ons, already_a_rate: true, tolerance: 0.1, url: "https://www.ons.gov.uk/economy/inflationandpriceindices/timeseries/d7g7/mm23/data"}
+  - id: GBR.CPIH
+    description: UK Consumer Prices Index including owner occupiers' housing costs
+    reference: {source: ons, already_a_rate: true, tolerance: 0.1, url: "https://www.ons.gov.uk/economy/inflationandpriceindices/timeseries/l55o/mm23/data"}
+  - id: USA.CPI
+    description: US Consumer Price Index, all urban consumers, all items, not seasonally adjusted
+    reference: {source: bls, already_a_rate: false, tolerance: 0.1, url: "https://api.bls.gov/publicAPI/v1/timeseries/data/CUUR0000SA0"}
+  - id: GBR.UNEMP
+    description: UK unemployment rate, aged 16 and over, three-month average, seasonally adjusted
+    reference: {source: ons, already_a_rate: true, tolerance: 0.05, url: "https://www.ons.gov.uk/employmentandlabourmarket/peoplenotinwork/unemployment/timeseries/mgsx/lms/data"}
+  - id: USA.UNEMP
+    description: US unemployment rate, aged 16 and over, seasonally adjusted
+    reference: {source: bls, already_a_rate: true, tolerance: 0.15, url: "https://api.bls.gov/publicAPI/v1/timeseries/data/LNS14000000"}
+
+# max_lag is the most periods a vintage normally trails its issue month. It only raises a warning.
+# On the first real load (2026-12-20), 16 of 2,010 editions were later than this.
+series:
+  - id: oecd.stes_rev.GBR.Q.B1GQ_Q
+    source: oecd
+    source_key: GBR.Q.B1GQ_Q
+    concept: gdp_real
+    area: GBR
+    frequency: Q
+    unit: national currency
+    seasonal_adj: SA
+    temporal_kind: flow
+    measure: level
+    monthly_editions: true
+    max_lag: 2
+    spans:
+      - {issued_from: "1999-02", definition: GBR.GDP, level_basis: annual_rate}
+      - {issued_from: "2002-09", definition: GBR.GDP, level_basis: quarterly, note: levels fall to a quarter}
+  - id: oecd.stes_rev.USA.Q.B1GQ_Q
+    source: oecd
+    source_key: USA.Q.B1GQ_Q
+    concept: gdp_real
+    area: USA
+    frequency: Q
+    unit: national currency
+    seasonal_adj: SA
+    temporal_kind: flow
+    measure: level
+    monthly_editions: true
+    max_lag: 2
+    spans:
+      - {issued_from: "1999-02", definition: USA.GDP, level_basis: annual_rate}
+  - id: oecd.stes_rev.USA.M.CP
+    source: oecd
+    source_key: USA.M.CP
+    concept: cpi_all
+    area: USA
+    frequency: M
+    unit: index
+    seasonal_adj: NSA
+    temporal_kind: average
+    measure: index
+    monthly_editions: true
+    max_lag: 2
+    spans:
+      - {issued_from: "1999-02", definition: USA.CPI, level_basis: index}
+  - id: oecd.stes_rev.GBR.M.CP
+    source: oecd
+    source_key: GBR.M.CP
+    concept: cpi_all
+    area: GBR
+    frequency: M
+    unit: index
+    seasonal_adj: NSA
+    temporal_kind: average
+    measure: index
+    monthly_editions: true
+    max_lag: 2
+    spans:
+      - {issued_from: "1999-02", definition: GBR.RPI, level_basis: index}
+      - {issued_from: "2007-03", definition: GBR.CPI, level_basis: index, note: figures before 1988 are RPI}
+      - {issued_from: "2018-06", definition: GBR.CPIH, level_basis: index}
+  - id: oecd.stes_rev.GBR.M.UNEMP
+    source: oecd
+    source_key: GBR.M.UNEMP
+    concept: unemployment_rate
+    area: GBR
+    frequency: M
+    unit: percent
+    seasonal_adj: SA
+    temporal_kind: average
+    measure: rate
+    monthly_editions: true
+    max_lag: 4
+    spans:
+      - {issued_from: "1999-02", definition: GBR.UNEMP, level_basis: percent}
+  - id: oecd.stes_rev.USA.M.UNEMP
+    source: oecd
+    source_key: USA.M.UNEMP
+    concept: unemployment_rate
+    area: USA
+    frequency: M
+    unit: percent
+    seasonal_adj: SA
+    temporal_kind: average
+    measure: rate
+    monthly_editions: true
+    max_lag: 2
+    spans:
+      - {issued_from: "1999-02", definition: USA.UNEMP, level_basis: percent}
+  - id: ons.mm23.D7BT
+    source: ons
+    source_key: D7BT
+    concept: cpi_all
+    area: GBR
+    frequency: M
+    unit: index
+    seasonal_adj: NSA
+    temporal_kind: average
+    measure: index
+    monthly_editions: false
+    min_history_years: 15   # the index only begins in 1988
+    max_lag: 2
+    spans:
+      - {issued_from: "2015-10", definition: GBR.CPI, level_basis: index}
+
+# What models may read. Each target has exactly one definition.
+targets:
+  - {id: GBR.gdp, definition: GBR.GDP, segments: [{series: oecd.stes_rev.GBR.Q.B1GQ_Q}]}
+  - {id: USA.gdp, definition: USA.GDP, segments: [{series: oecd.stes_rev.USA.Q.B1GQ_Q}]}
+  - {id: USA.cpi, definition: USA.CPI, segments: [{series: oecd.stes_rev.USA.M.CP}]}
+  # Before April 1992 OECD's history differs from ONS's by up to 1.2 points, so it is not used. From
+  # then on the latest edition matches ONS exactly.
+  - {id: GBR.unemployment, definition: GBR.UNEMP, segments: [{series: oecd.stes_rev.GBR.M.UNEMP, history_from: "1992-04"}]}
+  - {id: USA.unemployment, definition: USA.UNEMP, segments: [{series: oecd.stes_rev.USA.M.UNEMP}]}
+  - id: GBR.cpi
+    definition: GBR.CPI
+    # Only the OECD editions that really contain CPI, then ONS. Earlier dates need an assumed
+    # publication delay, which a caller must ask for and which is labelled as weaker evidence.
+    assumed_delay_days: 31
+    segments:
+      - {series: oecd.stes_rev.GBR.M.CP, issued_from: 2007-03-01, issued_to: 2018-05-31, history_from: "1988-01"}
+      - {series: ons.mm23.D7BT, issued_from: 2018-06-01, history_from: "1988-01"}

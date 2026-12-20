@@ -1,0 +1,153 @@
+# Architecture
+
+MacroTelos is **one Python package**, a local DuckDB file and a command-line interface. It runs on a laptop with no server.
+
+> **What exists today is the data engine** (sections 1 to 4). Section 5 describes planned parts. They are designs, not features.
+
+## 1. How data flows
+
+```mermaid
+flowchart TD
+    S[OECD and ONS] --> D[Download, if the licence policy is signed]
+    D --> R[(Raw files, hashed)]
+    R --> K[Parse and validate]
+    K --> V[(DuckDB vintages)]
+    V --> I[InformationSet as_of t]
+    I --> O[Command line, charts and quality report]
+    I -.-> F[Planned: forecasting and evaluation]
+    F -.-> P[Planned: scorecard and dashboard]
+```
+
+The key boundary is `InformationSet`. Nothing below it can see data published after the chosen date.
+
+```python
+class InformationSet:
+    as_of: datetime
+
+    def series(self, target: str) -> SeriesView: ...  # one whole vintage
+    def manifest(self) -> dict[str, Any]: ...  # exactly what was used
+```
+
+- It copies its data when it is built and keeps no link to the store, so a model cannot ask for more.
+- Callers ask for a target such as `GBR.cpi`. The catalogue decides which series supplies it on each date, and refuses to mix definitions.
+- Only `download.py` uses the network. Connectors turn bytes into records, so parsing can be repeated from stored files.
+- Validation runs before anything is stored. A failed rule writes nothing and explains why. The rules are in [VALIDATION.md](VALIDATION.md).
+- Loading the same response twice changes nothing.
+
+## 2. Repository structure
+
+```text
+MacroTelos/
+├── README.md, CONTRIBUTING.md, SECURITY.md, CITATION.cff
+├── LICENSE, NOTICE            # Apache-2.0, source code only
+├── DATA_LICENSES.md           # credits and terms for each data source
+├── pyproject.toml, uv.lock
+├── .github/workflows/
+│   ├── ci.yml                 # every push to main and every pull request
+│   └── contract.yml           # weekly, live sources
+├── docs/                      # methodology, sources, validation, design
+├── policies/                  # one signed licence policy per source
+├── catalogue/series.yaml      # series, definitions, expected changes, targets
+├── src/macrotelos/
+│   ├── cli.py
+│   ├── core/                  # errors, periods, configuration
+│   └── data/
+│       ├── licence.py         # reads and enforces policies
+│       ├── catalogue.py       # reads and checks the catalogue
+│       ├── download.py        # the only code that uses the network
+│       ├── raw.py             # raw file archive
+│       ├── records.py         # what a vintage and a check result are
+│       ├── connectors/        # oecd.py, ons.py, bls.py
+│       ├── validate.py        # validation rules
+│       ├── store.py           # DuckDB, append only
+│       ├── information.py     # InformationSet, as_of
+│       ├── pipeline.py        # fetch, check, store, rebuild, verify
+│       ├── revisions.py       # first estimate against the latest one
+│       ├── charts.py, report.py
+│       └── synthetic.py, demo.py
+└── tests/
+    ├── unit/, property/, leakage/, reproduction/
+    ├── realdata/              # needs downloaded data
+    └── contract/              # needs the network
+```
+
+Downloaded data goes to a local `data/` folder that Git ignores.
+
+The automated checks enforce three import rules:
+
+1. The command line sits on top of `data`, and `data` on top of `core`.
+2. `data.information`, which answers "what was known", cannot import anything that downloads.
+3. Connectors cannot import the store, the downloader or the pipeline.
+
+## 3. Technology
+
+| Area | Choice | Reason |
+|---|---|---|
+| Language | Python 3.12 or newer | Needed by current scientific packages |
+| Environment | `uv` with a committed lockfile | Exact, repeatable installs |
+| Storage | DuckDB | Analytical SQL in one local file |
+| Data frames | pandas | Shared with `statsmodels`, which later phases plan to use |
+| Validation of settings | Pydantic | Checks the policy and catalogue files |
+| Downloads | `httpx` | Can be tested without a network |
+| Command line | Typer | Typed commands |
+| Charts | Matplotlib | Static and repeatable |
+| Quality | Ruff, mypy, pytest, Hypothesis, import-linter, pip-audit | Style, types, tests, import rules, known vulnerabilities |
+
+**Deliberately left out:** separate services, message queues, a database server, a scheduler, user accounts and hosting. One person on one computer does not need them.
+
+## 4. Safeguards
+
+### Security
+
+| Risk | What is in place |
+|---|---|
+| Keys or contact details committed to Git | No key is needed. `.env` and `data/` are ignored by Git. There is **no automatic secret scan** in the checks; scans are run by hand before a release |
+| Keys or contact details in stored requests | Logins and any query value that looks like a credential or contact are removed before saving. A test covers this |
+| Contact details sent to ONS | Each user sets their own web page in `MACROTELOS_CONTACT_URL`. The program never supplies or guesses one, and refuses an email address |
+| Broken or malicious responses | Strict parsing. Settings files are read with the safe YAML loader, and nothing downloaded is executed. There is **no limit on download size** |
+| Vulnerable packages | The lockfile pins exact versions and hashes. `pip-audit` runs in the checks. Updates are made by hand |
+| Pull requests from forks | The checks run with read-only permission and use no secrets. The tests block network access |
+
+### Reproducibility
+
+- `macrotelos data rebuild` recreates the database from the raw files and compares it with the current one.
+- Every vintage keeps the hash of the file it came from.
+- Each user downloads their own copy. If a publisher rewrites a past edition, the hash shows it.
+
+### Testing
+
+| Layer | Checks | Runs |
+|---|---|---|
+| Unit | Parsing, storage and commands. Each rule accepts good data and rejects a planted fault | Every push to main and pull request |
+| Property | `as_of` never returns later data, over generated histories | Every push to main and pull request |
+| Leakage | Planted future values cannot be reached | Every push to main and pull request |
+| Reproduction | Rebuilding gives identical tables | Every push to main and pull request |
+| Real data | The downloaded data meets the criteria in [VALIDATION.md](VALIDATION.md) | By hand, after a download |
+| Contract | Live sources still have the expected form | Weekly. A failure shows on the Actions page |
+
+The weekly check skips ONS unless a contact page is set in the repository's settings. OECD may also refuse requests from a shared cloud address. That is reported separately from a change in the data.
+
+## 5. Planned parts
+
+None of this is built. The order and release numbers are in the [roadmap](DEVELOPMENT_ROADMAP.md).
+
+| Part | Design intention |
+|---|---|
+| Econometrics | Pure functions: arrays in, results out. No storage, network or clock |
+| Forecasting and evaluation | Every model returns a full distribution, not only a single number. Models never choose their own date. Outcomes are loaded only after the forecast is stored |
+| Results | Each result carries a manifest: data vintages and hashes, code version, settings, random seed, and whether it is a backtest or a prospective forecast |
+| Machine learning | The same interface and scoring as the simple models, so they cannot get different data |
+| Dashboard | Reads stored results only. It fits no models and downloads nothing |
+| Policy rules and country comparison | Refuse comparisons between incompatible definitions |
+| AI research assistant | An idea, not a commitment. It would explain stored results and never forecast |
+
+## 6. Design decisions
+
+| Decision | Alternative | Would change if |
+|---|---|---|
+| OECD revisions database as the main source | FRED and ALFRED | Written permission from FRED arrives, as an addition |
+| One package | Several services | Several people need to write at once |
+| DuckDB | SQLite, Postgres | Several people need to write at once |
+| Store whole vintages | Store only the changes | Size becomes a real problem |
+| UK consumer prices from OECD editions of March 2007 to May 2018, then ONS | One source only | A better archive of past versions is found |
+| Build a small vintage store | Use MacroTrace, which is under the GPL | The project's licence changes |
