@@ -54,7 +54,7 @@ V11 uses the median change in past 12-month rates, or quarterly growth, between 
 
 These were written before the code, and their limits were not changed afterwards. Criterion 9 was narrowed to the history that models may read, for the reason given beside it. The numbers match the names of the tests in `tests/realdata`.
 
-**State on 20 December 2026: 22 of 23 met.** Criterion 17 is open.
+**State on 20 December 2026: 23 of 23 met.**
 
 ### Correctness
 
@@ -62,10 +62,10 @@ These were written before the code, and their limits were not changed afterwards
 |---|---|---|
 | 1 | In at least 1,000 generated histories, `as_of(t)` returns nothing known after `t` and never mixes vintages | Automated test |
 | 2 | The OECD series, up to the December 2026 edition, load as exactly 901,946 figures and 24 gaps, in 335 editions each | Test on real data |
-| 3 | The 24 gaps are October 2025 for US consumer prices and US unemployment, 12 editions each | Test on real data |
-| 4 | Over all 2,004 changes from one edition to the next, V11 reacts to exactly two: UK consumer prices in March 2007 and June 2018 | Test on real data |
+| 3 | The 24 gaps are October 2025 for US consumer prices and US unemployment, 12 editions each, stored as `NULL` with status `gap_unexplained` | Test on real data |
+| 4 | Over all 2,004 changes from one edition to the next, V11 reacts to exactly two, UK consumer prices in March 2007 and June 2018, and the catalogue explains both | Test on real data |
 | 5 | V10 finds the September 2002 change in UK GDP | Test on real data |
-| 6 | From 2005, V08 warns on exactly 11 editions and marks exactly two as `short`: US GDP in August 2009 and UK GDP in July 2013 | Test on real data |
+| 6 | From 2005, V08 warns on exactly 11 editions and marks exactly two as `short`: US GDP in August 2009 (58 quarters) and UK GDP in July 2013 (65) | Test on real data |
 | 7 | US 12-month inflation changes by less than 0.1 pp, in the median, across the October 2018 change of base year | Test on real data |
 | 8 | The revision table in [DATA_SOURCES.md](DATA_SOURCES.md), section 4, is reproduced within 0.01 pp | Test on real data, for the US and UK. The German rows were worked out separately, because Germany is not in the catalogue |
 
@@ -91,7 +91,7 @@ These were written before the code, and their limits were not changed afterwards
 
 | # | Criterion | Evidence |
 |---|---|---|
-| 17 | A clean copy installs with `uv sync --locked`, and the checks on GitHub pass on Linux and macOS | **Open.** Linux passes. GitHub had no macOS machine free, so that check has not run |
+| 17 | A clean copy installs with `uv sync --locked`, and the checks on GitHub pass on Linux and macOS | **Passed on 20 December 2026** on Linux, an Apple-chip Mac and an Intel Mac. GitHub had no Apple-chip machine free at first, so that check passed on a later attempt |
 | 18 | The full test suite passes with the network blocked | Automated |
 | 19 | Strict type checking passes, and at least 90% of the data code is covered by tests | Automated. Coverage is 97% |
 | 20 | No contact detail, key or personal path appears in a raw file, log or test file | Automated test for keys and contact details. All files are also scanned before a release |

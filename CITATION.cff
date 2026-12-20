@@ -12,7 +12,8 @@ authors:
     given-names: Luke O
 repository-code: "https://github.com/MacroTelos/MacroTelos"
 license: Apache-2.0
-version: 0.1.0.dev0
+version: 0.1.0
+date-released: "2026-12-20"
 keywords:
   - macroeconomics
   - real-time data

@@ -1,6 +1,6 @@
 [project]
 name = "macrotelos"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "An open-source macroeconomic intelligence engine for historical economic data, econometric research and predictive modelling."
 readme = "README.md"
 requires-python = ">=3.12"

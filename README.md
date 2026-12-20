@@ -144,7 +144,7 @@ The comparison with the US Bureau of Economic Analysis, and the one of past UK e
 | Random histories compared with a plain definition of `as_of` | 1,000, no differences |
 | Test coverage | 97% |
 | Deliberate bugs planted in the code | 15 of 15 caught |
-| Acceptance criteria for the data engine | **22 of 23 met.** The last one needs the checks to pass on GitHub's macOS machines. They pass on Linux |
+| Acceptance criteria for the data engine | **23 of 23 met.** The checks pass on Linux, an Apple-chip Mac and an Intel Mac |
 
 [Validation](docs/VALIDATION.md) lists the rules, the evidence for each criterion and the known limits.
 
