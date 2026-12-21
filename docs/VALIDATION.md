@@ -1,6 +1,6 @@
 # Validation
 
-This page says how MacroTelos decides that its data can be trusted, and shows the evidence. It covers the **data engine only**. No forecasting model exists yet, so nothing here is about forecast accuracy.
+This page says how MacroTelos decides that its data and its forecasting code can be trusted, and shows the evidence. Sections 1 to 4 cover the data. Section 5 covers how forecasts are made and stored. **Nothing here is about forecast accuracy,** which has not been measured.
 
 The warnings raised on the real data are listed in [DATA_QUALITY.md](DATA_QUALITY.md).
 
@@ -109,7 +109,53 @@ These were written before the code, and their limits were not changed afterwards
 - **A separate program** that shares none of the project's reading code compared every stored figure with the downloaded files. There were no differences. It is not part of this repository.
 - **Planted bugs.** 15 deliberate bugs were put into a copy of the code, one at a time. The tests caught all 15. This shows that the tests can fail. It does not show that no bugs remain.
 
-## 5. Known limits
+## 5. Forecasting foundations
+
+This part makes forecasts with simple benchmark models, stores them, and finds the outcome each should be compared with. It does not score them. The criteria were approved before the code was written, and have not been changed. The methods are in [ECONOMIC_METHODOLOGY.md](ECONOMIC_METHODOLOGY.md), sections 2 to 5.
+
+**State on 20 December 2026: 11 of 12 met. Number 11 waits for the checks on GitHub.**
+
+| # | Criterion | Evidence |
+|---|---|---|
+| 1 | The period, steps and nowcast label are right in at least 30 cases written by hand, including year ends and the UK unemployment delay | Automated test, 34 cases |
+| 2 | The number of outcomes that can be scored matches the approved table, and every gap has a reason | Test on real data. The table is in the methodology, section 5 |
+| 3 | No outcome is forecast twice at one horizon, or after it was published | Test on real data, over 10,434 planned forecasts |
+| 4 | In 1,000 generated histories, changing everything published later leaves each forecast identical, for every benchmark | Automated test |
+| 5 | Import rules stop a model from reaching the store, the downloader or the outcomes | Automated. Four forbidden imports were planted, and each was caught |
+| 6 | Benchmarks match a second calculation within 1e-10, and no two for one target are the same model | Automated test, and a test on real data |
+| 7 | On artificial data with a known truth, 80% intervals hold 78% to 82% of outcomes and 95% intervals 94% to 96%, over at least 5,000 draws | Automated test with 500 figures, at the main horizon. **It does not hold for short samples at long horizons.** See below |
+| 8 | Each of the four outcome definitions reads the right edition. A change of definition, or a month never collected, is refused with a reason | Automated test |
+| 9 | A stored forecast cannot be replaced or duplicated. It records its date, edition, model, version, horizon, sample, interval and data fingerprint | Automated test |
+| 10 | Each planted fault is caught: later figure, later revision, wrong edition date, shifted target, growth taken twice, missing figure, duplicate record, invalid setting | Automated test |
+| 11 | Results agree within 1e-6 on Linux, Apple-chip and Intel Macs. Types pass, coverage is at least 90%, and the tests need no network | **Partly met.** Types, coverage (98%) and the blocked network pass on an Apple-chip Mac. The other two computers have not been tried. Method: each computer makes 216 forecasts from synthetic data and must stay within 5e-7 of a reference file, so any two agree within 1e-6. Dates, editions and data fingerprints must match exactly |
+| 12 | No accuracy figure on real data is produced | No code compares a forecast with an outcome |
+
+**Planted bugs.** 24 deliberate bugs were put into a copy of the forecasting code, one at a time. The tests caught 23. The one they missed, accepting an assumed release date, was covered by a second check, so no wrong forecast resulted. It now has its own error and test, and is caught.
+
+### Do the intervals hold as often as they claim?
+
+Each benchmark was run 6,000 times on an artificial economy in which it is the right method. "Large shocks" means a Student-t distribution with 5 degrees of freedom. Each cell shows how many outcomes fell inside the 80% and 95% intervals.
+
+| Sample | Steps ahead | Benchmark | Normal shocks | Large shocks |
+|---|---|---|---|---|
+| 500 figures | 2 | GDP, rolling mean | 79.2%, 94.6% | 79.6%, 95.0% |
+| 500 figures | 5 | GDP, rolling mean | 79.3%, 95.6% | 80.3%, 94.7% |
+| 500 figures | 5 | Prices, base effect | 80.5%, 95.5% | 80.3%, 95.0% |
+| 500 figures | 14 | Prices, base effect | 79.3%, 95.0% | 79.3%, 95.0% |
+| 500 figures | 7 | Unemployment, no change | 78.8%, 94.9% | 79.8%, 94.8% |
+| 500 figures | 16 | Unemployment, no change | 78.8%, 94.8% | 79.1%, **93.9%** |
+| 180 quarters | 5 | GDP, rolling mean | 78.8%, 94.7% | 78.7%, 94.2% |
+| 229 months | 5 | Prices, base effect | 78.2%, 94.7% | 79.2%, 94.2% |
+| 229 months | 14 | Prices, base effect | 78.8%, 94.8% | **77.5%, 93.6%** |
+| 152 months | 7 | Unemployment, no change | 78.1%, 94.3% | 78.5%, **93.3%** |
+| 152 months | 16 | Unemployment, no change | **76.4%, 92.2%** | **76.4%, 92.2%** |
+
+- **Bold** is outside the limits in criterion 7. The figure of 93.9% was checked with 30,000 new draws, which gave about 94.5%.
+- The shorter samples are the shortest real ones in use: GDP from 1960, UK prices from 1988 and UK unemployment from 1992, at the first forecast dates.
+- **So the earliest UK unemployment intervals, a year ahead, are too narrow.** This will be stated beside any result that uses them.
+- The simulated economies are simple. Real ones change, so real coverage may be worse.
+
+## 6. Known limits
 
 - **Two checks are not repeatable from this repository:** criteria 10 and 11 were done once, outside the program. `macrotelos data verify` repeats the other comparisons. For the US it covers only recent years, because the public interface without a key is limited.
 - **UK consumer prices before 31 March 2007 are assumed, not observed.** They come from a later edition, cut back by a typical publication delay. The program refuses them unless asked, and then labels them `assumed_release`.
@@ -117,7 +163,7 @@ These were written before the code, and their limits were not changed afterwards
 - **"First estimate" means first in an OECD monthly edition,** not the first national release.
 - **Ownership.** OECD asks users to check whether others own any of its data. The ownership fields for this dataset are empty, which is not proof. See [DATA_SOURCES.md](DATA_SOURCES.md), section 3.
 
-## 6. Run the checks yourself
+## 7. Run the checks yourself
 
 ```bash
 uv run pytest                      # no network, synthetic data

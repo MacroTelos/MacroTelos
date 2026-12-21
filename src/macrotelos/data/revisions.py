@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from macrotelos.data.catalogue import Measure
+from macrotelos.core.periods import Measure
 from macrotelos.data.validate import comparable
 
 

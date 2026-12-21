@@ -10,9 +10,11 @@ dependencies = [
     "duckdb>=2.0.1,<3",
     "httpx>=0.29.0,<0.30",
     "matplotlib>=3.11.2,<4",
+    "numpy>=2.5.5,<3",
     "pandas>=3.1.2,<4",
     "pydantic>=2.14.4,<3",
     "pyyaml>=6.0.5,<7",
+    "scipy>=1.18.1,<2",
     "typer>=0.29.5,<0.30",
 ]
 
@@ -65,6 +67,10 @@ ignore = [
 strict = true
 files = ["src", "tests"]
 
+[[tool.mypy.overrides]]
+module = "scipy.*" # scipy publishes no types
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--disable-socket --strict-markers -m 'not contract and not realdata'"
@@ -86,9 +92,9 @@ skip_covered = true
 root_package = "macrotelos"
 
 [[tool.importlinter.contracts]]
-name = "The command line sits on top of data, and data on top of core"
+name = "Commands sit on forecasting, forecasting on data, and data on core"
 type = "layers"
-layers = ["macrotelos.cli", "macrotelos.data", "macrotelos.core"]
+layers = ["macrotelos.cli", "macrotelos.forecasting", "macrotelos.data", "macrotelos.core"]
 
 [[tool.importlinter.contracts]]
 name = "Reading what was known can never trigger a download"
@@ -101,3 +107,33 @@ name = "Parsers turn bytes into records and touch nothing else"
 type = "forbidden"
 source_modules = ["macrotelos.data.connectors"]
 forbidden_modules = ["macrotelos.data.store", "macrotelos.data.download", "macrotelos.data.pipeline"]
+
+[[tool.importlinter.contracts]]
+name = "Models receive plain figures and can reach neither data nor outcomes"
+type = "forbidden"
+source_modules = [
+    "macrotelos.forecasting.origins",
+    "macrotelos.forecasting.sample",
+    "macrotelos.forecasting.distributions",
+    "macrotelos.forecasting.models",
+    "macrotelos.forecasting.benchmarks",
+]
+forbidden_modules = [
+    "macrotelos.data",
+    "macrotelos.forecasting.engine",
+    "macrotelos.forecasting.records",
+    "macrotelos.forecasting.outcomes",
+    "macrotelos.forecasting.scoreable",
+]
+
+[[tool.importlinter.contracts]]
+name = "Making and storing a forecast can neither download nor load an outcome"
+type = "forbidden"
+source_modules = ["macrotelos.forecasting.engine", "macrotelos.forecasting.records"]
+forbidden_modules = [
+    "macrotelos.data.download",
+    "macrotelos.data.connectors",
+    "macrotelos.data.pipeline",
+    "macrotelos.forecasting.outcomes",
+    "macrotelos.forecasting.scoreable",
+]

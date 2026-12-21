@@ -1,6 +1,20 @@
 # Economic methodology
 
-> **This is a design. No forecasting model or backtest has been built.** Sections 3 to 12 describe what is planned. Section 13 lists **known problems in this design** that must be fixed first.
+> **No backtest has been scored, so there are no accuracy results.** The foundations are built: forecast dates, the benchmark models, their intervals, outcome definitions and stored forecasts. Everything else here is planned, and is marked as such.
+
+| Part | State |
+|---|---|
+| Forecast dates, horizons and steps (section 2) | **Built** |
+| Benchmark models and their intervals (sections 3 and 7) | **Built** |
+| Units, start of history and months never collected (section 4) | **Built** |
+| Outcome definitions, and a count of what can be scored (section 5) | **Built** |
+| Stored forecasts (section 5) | **Built,** on the user's own computer. Not published, so never counted as made in advance |
+| Other statistical models (section 3) | Planned |
+| Revised-data backtest (section 5) | Planned |
+| Accuracy, significance tests and coverage reports (sections 6 and 7) | Planned |
+| Experiment files (section 12) | Planned |
+| Forecasts published in advance (section 5) | Planned, phase 3 |
+| Machine learning, policy rules and country comparison | Later phases |
 
 Literature marked **[S]** was confirmed only through search extracts or abstracts, on 20 December 2026. Literature marked **[K]** comes from background knowledge and must be checked against the paper before we implement from it. **[L]** marks our own live checks.
 
@@ -22,8 +36,16 @@ Literature marked **[S]** was confirmed only through search extracts or abstract
 |---|---|---|
 | Economies | US and UK | Both have 335 monthly editions with none missing [L]. Credit: [OECD](../DATA_LICENSES.md) |
 | Targets | Real GDP growth (quarterly), consumer price inflation (12-month), unemployment rate | Core macro variables with different revision behaviour |
-| Horizons | GDP: 1, 2, 4 quarters. Inflation and unemployment: 1, 3, 6, 12 months | Standard policy horizons |
-| Origins | Quarterly for GDP, monthly for the others | Matches publication |
+| Forecast dates | End of each quarter for GDP, end of each month for the others | Matches publication |
+| Horizons | GDP: 0, 1, 2 and 4 quarters. Others: 0, 1, 3, 6 and 12 months | Standard policy horizons, and a nowcast |
+| **Main horizon** | One quarter, or three months | Chosen before any result. Tests are weakest at long horizons |
+
+**A horizon counts from the forecast date,** not from the last published figure. Horizon 0 is the month or quarter just ending, whose figure is not out yet. It is called a **nowcast** and reported separately. A model must often look further ahead than the horizon, because publication is late:
+
+| Forecast made on 31 March 2010 | Newest figure | Horizon 3 is about | Steps for the model |
+|---|---|---|---|
+| UK unemployment | November 2009 | June 2010 | 7 |
+| US unemployment | January 2010 | June 2010 | 5 |
 
 The three targets behave differently, and the platform should show this:
 
@@ -42,38 +64,54 @@ The three targets behave differently, and the platform should show this:
 Two UK points affect results:
 
 - **Inflation.** OECD's UK series is RPI, then CPI, then CPIH, depending on the edition [L]. The gap between them averaged about one percentage point in the early editions, which is larger than most differences between models. We therefore use CPI throughout, from whichever source holds it on each date, with history from 1988. The evidence is in [DATA_SOURCES.md](DATA_SOURCES.md), section 2.
-- **Unemployment.** Each month's figure is an average over three months, so neighbouring months share data. A one-month-ahead forecast is partly arithmetic. We report one-month UK results but do not compare them with US ones.
+- **Unemployment.** Each month's figure is an average over three months, so neighbouring months share data. The newest figure is normally four months old [L], so even a nowcast then shares no month with it.
 
 A forecast is scored only against an outcome with the same definition.
 
 ## 3. Models
 
-### Benchmarks (built first)
+### Benchmarks (built)
+
+| Target | Main benchmark | Also run |
+|---|---|---|
+| GDP growth | **Rolling mean** of the last 40 quarters | Mean since 1960; no change |
+| 12-month inflation | **Base effect:** published months as they are, and each coming month at its average for that calendar month over five years | No change |
+| Unemployment rate | **No change** | |
+
+The main benchmark was chosen by argument, before any accuracy was measured, so it cannot have been picked to flatter another model.
+
+**Why the base effect matters.** Most of a 12-month rate a few months ahead has already happened. A model that uses the known months will beat "no change" by arithmetic alone. This benchmark uses the same months, so it takes that advantage away.
+
+**Familiar benchmarks that are left out,** because they are these under another name or do not fit:
+
+- A random walk with drift in the *level* of GDP is the historical mean of growth.
+- Repeating last year's monthly price changes gives no change in the 12-month rate. So does using average inflation over the past year, the benchmark of Atkeson and Ohanian [S].
+- A historical mean or a trend for unemployment. The rate is persistent and bounded, and does not return to a fixed average quickly [K].
+
+### Single-series models (planned next)
 
 | Model | Applies to | Economic reason | Known weakness |
 |---|---|---|---|
-| Random walk (no change) | Unemployment, inflation | Persistent series change slowly | Misses turning points |
-| Atkeson–Ohanian: average inflation over the past year | Inflation | Phillips curve models did not improve on it for 1984–1999 [S] | Slow when inflation shifts, as in 2021–22 |
-| Historical mean, rolling | GDP growth | Growth is close to unpredictable beyond short horizons [K] | Ignores the cycle |
-| Autoregression, AR(p) | All | Captures momentum with few parameters | Poor with structural breaks |
+| Autoregression, lags chosen by BIC | All | Captures momentum with few parameters | Poor with structural breaks |
+| ARMA(1,1) | GDP growth | Allows a shock to fade gradually | Two parameters that can cancel out |
+| Seasonal ARIMA (0,1,1)(0,1,1)12 | Prices | Separates lasting from temporary inflation, with seasonality | Adapts slowly to sudden change |
+| Exponential smoothing with a damped trend | Unemployment | Follows a trend without extending it for ever | Late at turning points |
 
-### Candidates (v0.2)
+### Models with several series (planned, each only if it can be justified)
 
 | Model | Applies to | Economic reason | Known weakness |
 |---|---|---|---|
-| IMA(1,1), rolling window | Inflation | Separates lasting from temporary inflation. A simple version of the Stock–Watson trend-cycle model [S] | Adapts slowly to sudden change |
-| Phillips curve regression | Inflation | Links inflation to labour market slack, the standard policy framework | Relationship is unstable; slack is measured badly in real time |
-| Okun-type regression | Unemployment | Links unemployment to output growth | Varies over time and across labour markets |
-| Small Bayesian VAR, Minnesota prior | All three jointly | Captures feedback between variables. Shrinkage avoids overfitting short samples | Reduced form: not a policy simulator |
-| Equal-weight forecast average | All | Often hard to beat, with no weights to estimate [K] | Hides which model is informative |
+| Autoregressive distributed lag | Unemployment on GDP growth, inflation on unemployment | Okun-type and Phillips curve relationships | Relationships are unstable |
+| Small Bayesian VAR | All three jointly | Feedback between variables, with shrinkage for short samples | Reduced form: not a policy simulator |
+| Equal-weight average of forecasts | All | Often hard to beat, with no weights to estimate [K] | Hides which model is informative |
 
-That is four benchmarks and five candidates. We do not add models until these are evaluated.
+The list is short on purpose. Every extra model makes a real difference harder to establish.
 
 ### Later
 
 | Model | Phase | Condition |
 |---|---|---|
-| Unobserved components with stochastic volatility | After v0.2 | If IMA(1,1) results justify it |
+| Unobserved components with stochastic volatility | After v0.2 | If the seasonal ARIMA results justify it |
 | Dynamic factor nowcast (Bańbura–Modugno [S]) | 7 | Needs a monthly panel with release dates. `statsmodels` provides `DynamicFactorMQ` [S] |
 | Recession probability from the yield curve | Not planned | See below |
 | DSGE | Out of scope | Specialist projects exist |
@@ -101,19 +139,28 @@ Rules, fixed now:
 
 ## 4. Transformations
 
-| Series | Transformation |
-|---|---|
-| Real GDP | Quarterly log growth × 100, seasonally adjusted |
-| Prices | 12-month log change × 100, unadjusted |
-| Unemployment | Level in models with a random walk prior, change otherwise |
+| Series | What is forecast and scored | What models work on |
+|---|---|---|
+| Real GDP | Quarterly change, 100 × log, seasonally adjusted | The same |
+| Prices | 12-month change, 100 × log, unadjusted | Monthly changes, then added up over 12 months |
+| Unemployment | The published rate | The rate or its monthly change |
 
-- Unit-root tests (ADF and KPSS together) are reported as diagnostics. They do not choose the specification automatically, because they have low power in short samples.
+- **100 × log is close to a percentage, not equal to it.** A rise of 2% is 1.98, and one of 10% is 9.53.
+- Forecasts and outcomes pass through the same function, so they cannot be in different units.
 - Growth rates are computed within one vintage only.
+- Every sample starts in 1960, or later if the data do. One OECD edition begins in 1955, and would otherwise change the mean for that date alone.
+- Unit-root tests (ADF and KPSS together) are planned as diagnostics. They will not choose the specification automatically, because they have low power in short samples.
 - Outliers are not removed by default. Any exclusion is declared before results are seen.
+
+**A month that was never collected.** US prices and unemployment for October 2025 are missing.
+
+- It is never an outcome. US 12-month inflation cannot be scored for October 2025 or October 2026.
+- It never counts as a past error when an interval is built.
+- If a forecast needs it as an input, the midpoint of its neighbours is used, and the stored forecast is marked `bridged`.
 
 ## 5. Forecast evidence and protocol
 
-### Two kinds of evidence
+### Kinds of evidence
 
 | | Pseudo-real-time backtest | Prospective forecast |
 |---|---|---|
@@ -123,9 +170,11 @@ Rules, fixed now:
 | Hindsight in design | **Cannot be removed.** We know about 2008, 2020 and 2022 | Removed, for models fixed before publication |
 | Sample size | Decades | Grows by one quarter or month at a time |
 
+**One named exception: the revised-data backtest (planned).** It uses today's figures for past dates, which breaks rule 2 in section 1 on purpose. Its only use is to measure how much the conventional method misstates accuracy. It is always labelled, and never supports a claim about how good a model is. To isolate revisions, it uses the same dates, models and periods as the real-time backtest. Only the values differ.
+
 Backtests have two grades. **Vintage** means the data are as published at the time. **Assumed release date** means later data were cut back using a publication delay. The second is weaker and always says so. UK CPI before 31 March 2007 is in the second group.
 
-### Rules for a prospective forecast
+### Rules for a prospective forecast (planned, phase 3)
 
 A forecast counts as prospective only if all of these hold:
 
@@ -139,61 +188,74 @@ Until a target has at least 20 scored prospective forecasts, we show them indivi
 
 ### Backtest steps
 
-For each forecast origin `t`:
+For each forecast date `t`:
 
 1. Build the information set with `as_of(t)`.
-2. Transform, select lags and tune using that set only.
-3. Fit the model.
+2. Give the model plain figures, their first date and a number of steps. It receives no object that could read more data.
+3. Transform, select lags, tune and fit using those figures only.
 4. Forecast every horizon, with a full predictive distribution.
-5. Store the forecast with its data, code and configuration hashes.
+5. Store the forecast with its edition, data hash, settings and code hash. Stored forecasts can be added, but not changed.
+6. Only then may a separate step, which models cannot import, look up the outcome.
 
-**Window.** Expanding by default. A 15-year rolling window is the pre-declared sensitivity check.
+Steps 1 to 5, and the outcome lookup in step 6, are built. Scoring is not.
 
-**Horizon.** Counted from the last *observed* period, not the calendar date. A forecast made in February for the first quarter may be two steps ahead of the latest GDP figure.
+**Window.** Expanding from 1960. A 15-year rolling window is the planned sensitivity check.
 
-**Evaluation periods.**
+**Evaluation periods** are set by the period a forecast is *about*, not by when it was made. A forecast made in December 2019 about early 2020 belongs to 2020–21. The three are never pooled.
 
-| Period | Use |
+| Outcomes that can be scored, at each horizon [L] | 2005–2019 (main) | 2020–21 | 2022 on, so far |
+|---|---|---|---|
+| GDP, each country | 60 | 8 | 18 |
+| US inflation | 180 | 24 | 54 |
+| UK inflation, from 2007 | 154, 153, 151, 148 and 142 | 24 | 56 |
+| UK unemployment | 180 | 24 | 53 |
+| US unemployment | 180 | 24 | 55 |
+
+UK inflation has fewer because OECD editions hold the right index only from March 2007. Its five figures are for horizons 0, 1, 3, 6 and 12.
+
+**What counts as the truth?** GDP has no single true value. Four definitions are used:
+
+| Name | Edition it is read from |
 |---|---|
-| 2005–2019 | Main sample |
-| 2020 Q1–2021 Q4 | Reported separately, always |
-| 2022 onward | Reported separately; small, and includes the inflation surge |
+| `earliest` | The first one that holds the figure. OECD editions are monthly, so this is the earliest *available here*, not proven to be the first release |
+| **`plus_3_months` (main)** | Three months after that. It reflects early source data but comes before most definitional changes |
+| `plus_24_months` | 24 months after the period ended |
+| `latest` | One named edition, so that results do not drift |
 
-The 2005 start is feasible: the March 2005 editions hold GDP from 1960 for both countries [L]. Starting in 2000 would raise the GDP sample from 60 to 80 quarters and is also feasible, although US editions of February and March 2000 begin only in 1987 [L]. UK CPI begins in 1988, so an early start leaves it less history. The choice is committed **before** any accuracy result exists, in phase 2.
+If a ranking changes with the definition, the results say so. The outcome must have the same series definition as the forecast. If there is none, the forecast is listed as "not scoreable", with the reason.
 
-**Quarterly origins** are the March, June, September and December editions. From 2005, none of them is a short edition [L].
+**A known objection.** Each model is fitted on one whole edition, in which older figures have been revised more than newer ones. Koenig, Dolmas and Piger (2003) argue against the most common way of estimating with real-time data. By secondary accounts, this is that way [S]. We keep it, because it uses each edition exactly as it stood, and disclose it. Their alternative may be tested later.
 
-**What counts as the truth?** GDP has no single true value. We declare:
+**The pandemic.** Dropping 2020 may be acceptable for estimating parameters but understates uncertainty when forecasting (Lenza and Primiceri [S]). v0.2 will report results with and without those observations in estimation. Volatility scaling follows if the Bayesian VAR needs it.
 
-- **Primary:** the value in the edition three months after first publication. It reflects early source data but comes before most definitional changes.
-- **Sensitivity:** the first estimate, and the latest edition.
+## 6. Evaluation (planned)
 
-If a ranking changes with the definition of truth, the scorecard says so. The outcome must have the same series definition as the forecast. If no such outcome exists, the forecast is listed as "not scored".
-
-**The pandemic.** Dropping 2020 may be acceptable for estimating parameters but understates uncertainty when forecasting (Lenza and Primiceri [S]). v0.2 reports results with and without those observations in estimation. Volatility scaling follows if the Bayesian VAR needs it.
-
-## 6. Evaluation
+Nothing in this section is built. No forecast has been scored.
 
 ### Accuracy
 
 | Measure | Purpose |
 |---|---|
-| RMSE relative to benchmark | Headline: below 1 means better than naive |
-| Mean absolute error | Less sensitive to extreme quarters |
+| RMSE relative to the main benchmark | Headline: below 1 means better than naive |
+| Mean absolute error, and the same scaled by "no change" (MASE) | Less sensitive to extreme quarters |
 | Mean error | Bias |
-| CRPS | Quality of the whole predictive distribution |
-| Coverage of 50%, 80% and 95% intervals | Whether stated uncertainty is honest |
+| CRPS and interval score | Quality of the whole predictive distribution |
+| Coverage and width of 50%, 80% and 95% intervals | Whether stated uncertainty is honest |
 | Probability integral transform | Shape of calibration errors |
 
 ### Significance
 
-| Situation | Test |
+| Question | Rule |
 |---|---|
-| Non-nested models | Diebold–Mariano with the Harvey–Leybourne–Newbold small-sample correction [K] |
-| Nested models (AR inside a larger model) | Clark–West, because standard statistics are not normal when models are nested [S]. It tends to reject slightly too rarely [K] |
-| Data subject to revision | Clark and McCracken (2009) show revisions can change the behaviour of these tests [S]. We state this limit beside every p-value |
-| Multi-step forecasts | Autocorrelation-robust variance with lag at least horizon minus one |
-| Many models at once | Holm correction, and the number of models tried is always shown |
+| Were these forecasts closer? | Diebold–Mariano with the Harvey–Leybourne–Newbold small-sample correction [K]. **Only this test can support "more accurate"** |
+| Do extra variables carry information? | Clark–West, for nested models [S]. It can be significant even when the larger model's errors were bigger, so it supports "predictive content" only |
+| How is the variance estimated? | Autocovariances up to the steps ahead minus one, equally weighted. If the result is not positive, declining (Bartlett) weights, and we say so |
+| Which tests belong together? | One small family, declared in the experiment file, at the main horizon and in the main period. Holm correction applies within it |
+| One-sided or two-sided? | Declared in the experiment file. Real-time against revised data is two-sided, because either may have smaller errors |
+| What about 2020–21? | No tests. For forecasts 12 months ahead, the variance estimate failed in 22% of simulated samples [L] |
+| Other horizons and periods? | Shown with a confidence interval and no claim of significance |
+
+Clark and McCracken (2009) show that revisions can change the behaviour of these tests [S]. We state this limit beside every p-value, and always show the number of comparisons.
 
 ### When may we say one model is better?
 
@@ -201,7 +263,7 @@ Only when **all** of these hold:
 
 1. The comparison was written in the experiment file before the run.
 2. The test is significant at 5% after correcting for the number of models and configurations tried.
-3. The direction is the same under all three definitions of truth.
+3. The direction is the same under all four definitions of truth.
 4. The result does not depend on 2020–21 alone.
 5. The statement names the country, target, horizon, period and evidence label.
 
@@ -218,19 +280,29 @@ We simulated a one-sided 5% Diebold–Mariano test with normal errors, one-step 
 | 10% | 36% | 53% | 79% |
 | 20% | 86% | 98% | 100% |
 
+Comparing the same model on two kinds of data is easier, because the two sets of errors are very alike. Two-sided 5% test, small-sample correction, 8,000 draws [L]. We do not know yet how alike they are:
+
+| Comparison | False alarms | 5% gap found, errors 95% correlated | 5% gap found, errors 99% correlated |
+|---|---|---|---|
+| GDP, 1 quarter ahead | 5–6% | 15% | 53% |
+| US monthly, 3 months ahead | 6% | 20% | 67% |
+| Monthly, 12 months ahead | 8% | 13% | 31% |
+
 The main GDP sample has 60 quarters. A model that is truly 10% better would be detected only about one time in three. With an error correlation of 0.9 it is 57%. This has three consequences:
 
 1. **"Not significant" does not mean "no better".** The scorecard shows the confidence interval of the difference, not just a verdict.
 2. **We cannot rank similar models.** The output groups them as "not distinguishable".
-3. **Adding many models makes this worse,** which is why v0.2 is limited to nine and phase 5 to three more.
+3. **Adding many models makes this worse,** which is why the model lists are short.
 
 ## 7. Uncertainty reporting
 
 - Show 50%, 80% and 95% intervals. Never a bare number.
-- Intervals reflect parameter and shock uncertainty. Simple models use past real-time errors at the same horizon.
-- If the 80% interval historically contained the outcome 60% of the time, that figure appears next to the forecast.
+- **How an interval is built.** Within the edition known at the time, the model forecasts again from every earlier date. The spread of those errors sets the width. At least 40 are needed, and the fewest in practice is 63 [L].
+- **Shape.** A Student-t distribution, which allows for larger surprises than a normal one. The errors decide how much larger. Errors are measured from zero, so a method that is always too high gets a wider interval.
+- **What it reflects:** shocks, and uncertainty about the model's parameters. **What it leaves out:** later revisions, and the choice of model. GDP intervals will therefore probably be too narrow.
+- **Short samples make long-range intervals too narrow.** On artificial data where the truth is known, an 80% interval held 76% of outcomes for the UK unemployment case, with 152 months of data and 16 steps ahead. With 500 months it held 79%. The table is in [VALIDATION.md](VALIDATION.md), section 5.
+- **Planned:** if the 80% interval historically contained the outcome 60% of the time, that figure will appear next to the forecast.
 - Coverage is itself uncertain. With 60 forecasts, a perfect 80% interval would still show anything from about 70% to 90%.
-- Data uncertainty is shown separately: the latest GDP figure carries a typical-revision band.
 
 ## 8. Monetary policy analysis (phase 6)
 
@@ -270,18 +342,18 @@ Series may be compared only if they share a `comparable_group`. Otherwise the pl
 
 ## 10. Guarding against misleading conclusions
 
-| Risk | Safeguard |
-|---|---|
-| Look-ahead bias | Information sets, plus planted-value tests |
-| Hidden definition changes | Identity check of each series against its national source |
-| Backtests mistaken for forecasts | Evidence label on every table and chart |
-| Choosing a model after seeing results | Experiment file committed before the run; changes appear in history |
-| Hidden trials | Every run is logged and counted in the report |
-| Spurious regression | No level regressions on trending data without a cointegration argument |
-| Over-reading small differences | "Not distinguishable" grouping |
-| Unstable relationships | Results by sub-period, always |
-| Causal wording | Banned words checked in report templates: "causes", "drives", "impact of" |
-| Cherry-picked truth | Three truth definitions, with the primary one fixed here |
+| Risk | Safeguard | State |
+|---|---|---|
+| Look-ahead bias | Information sets, plus planted-value tests | Built |
+| Hidden definition changes | Identity check of each series against its national source | Built |
+| Backtests mistaken for forecasts | Evidence label on every stored forecast, table and chart | Built for stored forecasts |
+| Choosing a model after seeing results | Experiment file committed before the run; changes appear in history | Planned |
+| Hidden trials | Every run is logged and counted in the report | Planned |
+| Spurious regression | No level regressions on trending data without a cointegration argument | Planned |
+| Over-reading small differences | "Not distinguishable" grouping | Planned |
+| Unstable relationships | Results by sub-period, always | Periods built, results planned |
+| Causal wording | Banned words checked in report templates: "causes", "drives", "impact of" | Planned |
+| Cherry-picked truth | Four truth definitions, with the main one fixed here | Built |
 
 ## 11. Language models
 
@@ -291,49 +363,55 @@ Work by Lopez-Lira, Tang and Zhu argues that forecasting skill cannot be identif
 
 If language model forecasts are ever studied, only forecasts archived **before** the outcome was published would count.
 
-## 12. Experiment specification
+## 12. Experiment specification (planned)
 
-Each experiment is a committed file. Its hash appears in every output.
+Each experiment will be a committed file. Its hash will appear in every output. A file with a missing or unknown setting will be rejected, so that nothing can be changed later and look as if it had been declared.
 
 ```yaml
-id: gdp-gbr-v1
+id: example-only
 evidence: pseudo_real_time_vintage
-target: {area: GBR, concept: gdp_real, transform: qoq_log}
-horizons: [1, 2, 4]
-origins: {start: 2005-03-31, end: 2019-12-31, step: quarter}
-window: expanding
-truth: {primary: plus_3_months, sensitivity: [first, latest]}
-benchmark: rolling_mean
-models: [rolling_mean, ar_bic, bvar_minnesota, equal_weight]
-metrics: [rmse, mae, bias, crps, coverage]
+target: GBR.gdp
+periods: {first: 2005Q1, last: 2019Q4}   # the periods forecast, not the dates of forecasting
+horizons: [0, 1, 2, 4]
+main_horizon: 1
+window: {kind: expanding, history_from: 1960}
+models: [rolling_mean, historical_mean, no_change, ar_bic]
+main_benchmark: rolling_mean
+lags: {most: 4, choose_by: bic}
+interval: {shape: student_t, fewest_errors: 40, figures_before_errors: 40}
+uncollected_period: midpoint_as_input_only
+outcomes: {main: plus_3_months, checks: [earliest, plus_24_months, latest], latest_edition: 2026-12}
+test: {name: diebold_mariano, sides: 2, level: 0.05, variance: rectangular_then_bartlett, family: main_horizon}
+metrics: [rmse, mae, mase, bias, crps, interval_score, coverage]
 seed: 20261220
 ```
 
-## 13. Known problems in this design
+## 13. Corrections made before building
 
-A review of this document on 20 December 2026 found the problems below. They are not yet corrected in the sections above. No result has been produced with the faulty design, because nothing has been built on it.
+A review on 20 December 2026 found 12 problems in the first version of this design. No forecast had been made with it. All are corrected above.
 
-| # | Problem | Why it matters | Intended fix |
-|---|---|---|---|
-| 1 | The 2005–2019 sample is defined by when a forecast is **made**, not by the period it is about (sections 5 and 12) | It lets in outcomes from the pandemic. UK GDP fell 19.9% in the second quarter of 2020, so a few forecasts would dominate the average error | Assign each forecast to a period by the date it is about |
-| 2 | Intervals rely on past real-time errors (section 7) | Almost none exist at the first forecast dates | Estimate errors inside each vintage |
-| 3 | Two of the benchmarks are the **same model** for 12-month inflation (section 3) | Twelve monthly changes add up to the 12-month change, so "no change" equals "average over the past year" | Replace one |
-| 4 | The autoregression and the IMA(1,1) are applied to 12-month rates of unadjusted prices (sections 3 and 4) | Overlapping months and seasonal patterns break their assumptions | Model monthly changes, then add them up |
-| 5 | Models that combine quarterly GDP with monthly series have no stated frequency (section 3) | The joint model could not produce the one-month forecasts listed for it | State target, frequency and horizon for each model |
-| 6 | Some editions repeat the previous month's latest figure | The same outcome would be counted twice. US unemployment has about 130 distinct targets in 2005–2019, not 180 | One forecast for each target period and horizon |
-| 7 | The significance tests leave out the variance method and which tests belong together (section 6) | After correcting for eight tests, a true 10% improvement over 60 forecasts would be found only about 10% of the time | Small groups of tests, declared in advance |
-| 8 | Tests on 2020–21 are not ruled out (section 6) | For forecasts 12 months ahead, the variance estimate failed in 22% of simulated samples | No significance tests on 2020–21 |
-| 9 | Clark–West is listed beside Diebold–Mariano as if both showed greater accuracy (section 6) | Clark–West asks whether extra variables carry information. It can be significant when errors are larger | Use it only for "predictive content" |
-| 10 | There is no rule for a month that was never collected | US 12-month inflation is undefined for October 2025 and October 2026 | State the rule, and never score those months |
-| 11 | Short-horizon inflation forecasts look skilful because most of the 12 months are already known | Even if monthly inflation were unpredictable, using the known months would cut error by 26% at one month | Compare with a benchmark that uses the same months |
-| 12 | The experiment file in section 12 leaves out settings that change results | A setting could be changed later and still look as if it had been declared | Require every setting, and reject incomplete files |
-
-GDP intervals will probably be too narrow even after these fixes, because they would not include later revisions of the data.
+| # | Problem | Correction |
+|---|---|---|
+| 1 | The main sample was defined by when a forecast was made, which let in pandemic outcomes | Defined by the period it is about. **Built** |
+| 2 | Intervals relied on past real-time errors, and few exist at first | Errors are found within each edition. **Built** |
+| 3 | Two inflation benchmarks were the same model | One replaced by the base effect. **Built** |
+| 4 | Models were applied to 12-month rates, whose months overlap | Model monthly changes, then add them up. Planned |
+| 5 | Models mixing quarterly and monthly data had no stated frequency | Each model will state its target, frequency and horizons. Planned |
+| 6 | Counting from the last published figure scored some outcomes twice, and called past months forecasts | Horizons count from the forecast date. **Built** |
+| 7 | The variance method and the family of tests were not stated | Both are fixed in section 6. Planned |
+| 8 | Tests on 2020–21 were not ruled out | Ruled out. Planned |
+| 9 | Clark–West was treated as a test of accuracy | It supports "predictive content" only. Planned |
+| 10 | No rule for a month that was never collected | Stated in section 4. **Built** |
+| 11 | Short-range inflation forecasts looked skilful because most months were known | The main benchmark knows the same months. **Built** |
+| 12 | Experiment files left out settings that change results | Every setting is required. Planned |
 
 Statements marked **[K]** have not been checked against a source. Those that define a test or a model must be checked before they are used.
 
 ## 14. References
 
+- Stark and Croushore (2002), [Forecasting with a Real-Time Data Set for Macroeconomists](https://econpapers.repec.org/RePEc:fip:fedpwp:01-10), *Journal of Macroeconomics* 24(4). They already showed that errors can look smaller on latest-available data, so that question is not new [S]
+- Koenig, Dolmas and Piger (2003), [The Use and Abuse of Real-Time Data in Economic Forecasting](https://www.federalreserve.gov/pubs/ifdp/2000/684/default.htm), *Review of Economics and Statistics* 85(3)
+- Croushore (2011), [Frontiers of Real-Time Data Analysis](https://ideas.repec.org/a/aea/jeclit/v49y2011i1p72-100.html), *Journal of Economic Literature* 49(1)
 - Atkeson and Ohanian (2001), discussed in [Stock and Watson (2008)](https://www.nber.org/papers/w14322.pdf)
 - Stock and Watson (2007), [Why Has U.S. Inflation Become Harder to Forecast?](https://www.nber.org/papers/w12324)
 - Faust and Wright (2013), [Forecasting Inflation](https://ideas.repec.org/h/eee/ecofch/2-2.html). Survey forecasts beat models, often by a wide margin [S], so surveys are a priority benchmark once their terms are confirmed

@@ -7,10 +7,12 @@ from pathlib import Path
 from typing import Annotated
 
 import httpx
+import pandas as pd
 import typer
 
 from macrotelos.core.config import Settings, load_settings
-from macrotelos.core.errors import MacroTelosError
+from macrotelos.core.errors import MacroTelosError, NoVintageError
+from macrotelos.core.periods import month_end
 from macrotelos.data.catalogue import load_catalogue
 from macrotelos.data.charts import draw_charts
 from macrotelos.data.demo import load_demo, open_demo
@@ -21,10 +23,17 @@ from macrotelos.data.report import quality_report
 from macrotelos.data.store import Store
 from macrotelos.data.synthetic import SyntheticWorld
 from macrotelos.data.validate import comparable
+from macrotelos.forecasting.engine import kind_of_target, make_forecasts
+from macrotelos.forecasting.origins import origins_between
+from macrotelos.forecasting.outcomes import MAIN_RULE, OutcomeBook, Rule
+from macrotelos.forecasting.records import ForecastStore
+from macrotelos.forecasting.scoreable import FIRST_YEAR, list_scoreable
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, pretty_exceptions_enable=False)
 data = typer.Typer(no_args_is_help=True, help="Store and read every published version of a series.")
 app.add_typer(data, name="data")
+forecast = typer.Typer(no_args_is_help=True, help="Make forecasts for past dates and store them.")
+app.add_typer(forecast, name="forecast")
 
 Demo = Annotated[bool, typer.Option("--demo", help="Use the synthetic data, not real data.")]
 
@@ -204,6 +213,111 @@ def charts_command(
         moment = as_of.date() if as_of else datetime.now(UTC)
         for path in draw_charts(workspace, folder, moment):
             typer.echo(f"Wrote {path}")
+
+
+def _forecast_file(workspace: Workspace) -> Path:
+    return workspace.data_dir / "forecasts.duckdb"
+
+
+@forecast.command("make")
+def make_command(
+    first: Annotated[datetime, typer.Option("--from", formats=["%Y-%m"], help="First month")],
+    last: Annotated[datetime, typer.Option("--to", formats=["%Y-%m"], help="Last month")],
+    demo: Demo = False,
+) -> None:
+    """Make every benchmark forecast at the end of each month, and store it.
+
+    Each one uses only the editions known on that date. Monthly forecasts about January 2005 begin
+    in January 2004, so start there for a full set.
+    """
+    with _errors(), _open(load_settings(), demo) as workspace:
+        now = datetime.now(UTC)
+        downloaded = workspace.store.summary()["retrieved_at"]
+        if downloaded.empty:
+            raise NoVintageError("Nothing is stored yet. Run `macrotelos data demo` first.")
+        origins = origins_between(first.date(), last.date(), min(now, downloaded.min()))
+        made = [
+            forecast
+            for origin in origins
+            for forecast in make_forecasts(workspace.known_at(origin), workspace.catalogue, now)
+        ]
+        with ForecastStore(_forecast_file(workspace)) as store:
+            new = store.append(made)
+    refused = sum(f.status == "not_made" for f in made)
+    typer.echo(f"{len(made)} forecasts planned from {len(origins)} dates.")
+    typer.echo(f"  {len(made) - refused} made, {refused} not possible. The reasons are stored.")
+    typer.echo(f"  {new} added. {len(made) - new} were already stored and are unchanged.")
+
+
+@forecast.command("show")
+def show_forecast_command(
+    target: Annotated[str, typer.Argument(help="For example GBR.cpi")],
+    made: Annotated[datetime, typer.Option("--made", formats=["%Y-%m"], help="Month made")],
+    demo: Demo = False,
+) -> None:
+    """Show the stored forecasts of one target from one month, with their intervals."""
+    with _errors(), _open(load_settings(), demo) as workspace:
+        origin = month_end(made.year, made.month)
+        with ForecastStore(_forecast_file(workspace)) as store:
+            found = store.read(target, [origin])
+        if not found:
+            raise NoVintageError(f"No forecast of {target!r} made on {origin} is stored.")
+    typer.echo(f"{target} as forecast on {origin}, in {found[0].unit}")
+    typer.echo("  evidence    pseudo-real-time backtest. Not a forecast made in advance")
+    typer.echo(f"  edition     {found[0].vintage_id or 'none'}")
+    typer.echo(f"  credit      {found[0].credit or 'none'}\n")
+    for f in found:
+        head = f"{f.model:<16}{f.period:<9}{f.kind:<9}"
+        if f.centre is None:
+            typer.echo(f"{head}not made: {f.reason}")
+        else:
+            typer.echo(
+                f"{head}{f.centre:7.2f}   80% {f.lower_80:6.2f} to {f.upper_80:6.2f}"
+                f"   95% {f.lower_95:6.2f} to {f.upper_95:6.2f}"
+            )
+
+
+@forecast.command("scoreable")
+def scoreable_command(
+    rule: Annotated[Rule, typer.Option(help="What counts as the outcome")] = MAIN_RULE,
+    reference: Annotated[
+        datetime | None,
+        typer.Option(formats=["%Y-%m"], help="Edition used for `latest`. Default: the newest"),
+    ] = None,
+    reasons: Annotated[bool, typer.Option("--reasons", help="Also explain every gap")] = False,
+    demo: Demo = False,
+) -> None:
+    """Count the stored forecasts that can be scored. This measures no accuracy."""
+    with _errors(), _open(load_settings(), demo) as workspace:
+        with ForecastStore(_forecast_file(workspace)) as store:
+            stored = store.read()
+        if not stored:
+            raise NoVintageError("No forecasts are stored. Run `macrotelos forecast make` first.")
+        books = _outcome_books(workspace)
+        month = (
+            pd.Period(reference, "M") if reference else max(b.last_month for b in books.values())
+        )
+        table = list_scoreable(stored, books, month, (rule,))
+    typer.echo(f"Forecasts that can be scored, by period and horizon. Outcome: {rule}, {month}\n")
+    counts = table.groupby(["era", "target", "model", "horizon"])["scoreable"].agg(["sum", "size"])
+    counts["of"] = counts["sum"].astype(str) + "/" + counts["size"].astype(str)
+    typer.echo(counts["of"].unstack("horizon").fillna("").to_string())
+    if reasons:
+        gaps = table[~table["scoreable"]]
+        grouped = gaps.groupby(["target", "model", "horizon", "reason"])["period"]
+        for (target, model, horizon, reason), periods in grouped:
+            typer.echo(f"{target} {model} {horizon}: {', '.join(periods)}: {reason}")
+
+
+def _outcome_books(workspace: Workspace) -> dict[str, OutcomeBook]:
+    """Read every month-end edition from the first forecast onwards."""
+    newest = pd.Period(workspace.store.summary()["last_issue"].max(), "M")
+    months = pd.period_range(pd.Period(f"{FIRST_YEAR - 2}-01", "M"), newest)
+    editions = {m: workspace.known_at(month_end(m.year, m.month)) for m in months}
+    return {
+        t.id: OutcomeBook(t.id, kind_of_target(workspace.catalogue, t)[1], editions)
+        for t in workspace.catalogue.targets
+    }
 
 
 if __name__ == "__main__":

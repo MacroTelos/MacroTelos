@@ -28,9 +28,15 @@ jobs:
       - run: uv run mypy
       - run: uv run lint-imports
       - run: uv run pytest --cov --cov-fail-under=90
+      - name: Forecast numbers on this computer, against the reference file
+        run: uv run python -m tests.reproduction.test_forecast_numbers
       - name: Known security problems in dependencies
         run: |
           uv export --quiet --no-emit-project --output-file requirements.txt
           uv run pip-audit --requirement requirements.txt --disable-pip
       - name: The demonstration works from a clean copy
-        run: uv run macrotelos data demo && uv run macrotelos data rebuild --demo
+        run: |
+          uv run macrotelos data demo
+          uv run macrotelos data rebuild --demo
+          uv run macrotelos forecast make --from 2019-01 --to 2019-12 --demo
+          uv run macrotelos forecast scoreable --demo

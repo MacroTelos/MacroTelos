@@ -20,9 +20,8 @@ from pydantic import (
 )
 
 from macrotelos.core.errors import ConfigError
-from macrotelos.core.periods import Frequency, month_end
+from macrotelos.core.periods import Frequency, Measure, month_end
 
-Measure = Literal["index", "level", "rate"]
 LevelBasis = Literal["index", "quarterly", "annual_rate", "percent"]
 
 

@@ -31,3 +31,19 @@ class StoreUnavailableError(MacroTelosError):
 
 class NoVintageError(MacroTelosError):
     """Nothing had been published for this target by the requested date."""
+
+
+class LookAheadError(MacroTelosError):
+    """Something would have used information from after the forecast date."""
+
+
+class CannotForecastError(MacroTelosError):
+    """A forecast cannot be made here. The reason is stored in its place."""
+
+
+class AlreadyPublishedError(CannotForecastError):
+    """The figure was already out, so there is nothing to forecast."""
+
+
+class RecordConflictError(MacroTelosError):
+    """A stored forecast would have been replaced by a different one."""
