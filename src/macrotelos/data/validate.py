@@ -13,8 +13,8 @@ from dataclasses import replace
 import numpy as np
 import pandas as pd
 
-from macrotelos.core.periods import PERIODS_PER_YEAR, Frequency, periods_behind
-from macrotelos.data.catalogue import Definition, Measure, SeriesSpec
+from macrotelos.core.periods import PERIODS_PER_YEAR, Frequency, Measure, periods_behind
+from macrotelos.data.catalogue import Definition, SeriesSpec
 from macrotelos.data.records import Outcome, RuleResult, Vintage
 
 LARGEST_LEVEL_JUMP = 3.5

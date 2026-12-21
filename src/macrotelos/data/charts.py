@@ -10,7 +10,7 @@ import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
-from macrotelos.data.catalogue import Measure
+from macrotelos.core.periods import Measure
 from macrotelos.data.information import InformationSet, SeriesView
 from macrotelos.data.pipeline import Workspace
 from macrotelos.data.revisions import first_and_latest

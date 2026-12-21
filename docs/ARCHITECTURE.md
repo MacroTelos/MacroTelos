@@ -2,7 +2,7 @@
 
 MacroTelos is **one Python package**, a local DuckDB file and a command-line interface. It runs on a laptop with no server.
 
-> **What exists today is the data engine** (sections 1 to 4). Section 5 describes planned parts. They are designs, not features.
+> **What exists today is the data engine and the forecasting foundations** (sections 1 to 4). Section 5 describes planned parts. They are designs, not features.
 
 ## 1. How data flows
 
@@ -14,11 +14,15 @@ flowchart TD
     K --> V[(DuckDB vintages)]
     V --> I[InformationSet as_of t]
     I --> O[Command line, charts and quality report]
-    I -.-> F[Planned: forecasting and evaluation]
-    F -.-> P[Planned: scorecard and dashboard]
+    I --> M[Benchmark models: plain figures in, forecast out]
+    M --> F[(Stored forecasts, add only)]
+    V --> Y[Outcome book]
+    F --> C[List of what can be scored]
+    Y --> C
+    C -.-> P[Planned: scores, results page and dashboard]
 ```
 
-The key boundary is `InformationSet`. Nothing below it can see data published after the chosen date.
+The key boundary is `InformationSet`. Nothing that reads from it can see data published after the chosen date. Outcomes take a separate path, which models and the code that stores forecasts cannot import.
 
 ```python
 class InformationSet:
@@ -33,6 +37,14 @@ class InformationSet:
 - Only `download.py` uses the network. Connectors turn bytes into records, so parsing can be repeated from stored files.
 - Validation runs before anything is stored. A failed rule writes nothing and explains why. The rules are in [VALIDATION.md](VALIDATION.md).
 - Loading the same response twice changes nothing.
+
+**Forecasts.**
+
+- A model receives a `Sample`: figures, their first date and their unit. It is a sealed copy, with no link back to the data.
+- `engine.py` checks each edition's date again, works out the steps ahead and asks each model for a forecast and its past errors.
+- A `Forecast` is one row with everything needed to repeat it: edition, sample, data hash, model version and settings, code hash, interval and source credit. If it could not be made, the row holds the reason.
+- `ForecastStore` can add and read. It has no way to change or delete. Making the same forecast again changes nothing. A different one for the same place is refused.
+- **Limit.** The store is a local file, so its owner could still edit it with other tools. Each row has a fingerprint that shows accidental changes, not deliberate ones. This is why a locally stored forecast never counts as made in advance.
 
 ## 2. Repository structure
 
@@ -51,6 +63,16 @@ MacroTelos/
 ├── src/macrotelos/
 │   ├── cli.py
 │   ├── core/                  # errors, periods, configuration
+│   ├── forecasting/
+│   │   ├── origins.py         # forecast dates, horizons and steps
+│   │   ├── sample.py          # what a model is given, and units
+│   │   ├── distributions.py   # Student-t intervals
+│   │   ├── models.py          # what a model is, and its past errors
+│   │   ├── benchmarks.py      # rolling mean, mean, no change, base effect
+│   │   ├── engine.py          # makes every forecast for one date
+│   │   ├── records.py         # stored forecasts, add only
+│   │   ├── outcomes.py        # four definitions of the truth
+│   │   └── scoreable.py       # what can be scored, and why not
 │   └── data/
 │       ├── licence.py         # reads and enforces policies
 │       ├── catalogue.py       # reads and checks the catalogue
@@ -66,18 +88,20 @@ MacroTelos/
 │       ├── charts.py, report.py
 │       └── synthetic.py, demo.py
 └── tests/
-    ├── unit/, property/, leakage/, reproduction/
+    ├── unit/, property/, leakage/, reproduction/, statistical/
     ├── realdata/              # needs downloaded data
     └── contract/              # needs the network
 ```
 
 Downloaded data goes to a local `data/` folder that Git ignores.
 
-The automated checks enforce three import rules:
+The automated checks enforce five import rules:
 
-1. The command line sits on top of `data`, and `data` on top of `core`.
+1. The command line sits on top of `forecasting`, then `data`, then `core`.
 2. `data.information`, which answers "what was known", cannot import anything that downloads.
 3. Connectors cannot import the store, the downloader or the pipeline.
+4. Models cannot import the data package, the stored forecasts or the outcomes.
+5. The code that makes and stores forecasts cannot import a downloader or the outcomes.
 
 ## 3. Technology
 
@@ -87,6 +111,7 @@ The automated checks enforce three import rules:
 | Environment | `uv` with a committed lockfile | Exact, repeatable installs |
 | Storage | DuckDB | Analytical SQL in one local file |
 | Data frames | pandas | Shared with `statsmodels`, which later phases plan to use |
+| Arithmetic | NumPy and SciPy | Arrays, and the Student-t distribution |
 | Validation of settings | Pydantic | Checks the policy and catalogue files |
 | Downloads | `httpx` | Can be tested without a network |
 | Command line | Typer | Typed commands |
@@ -119,9 +144,10 @@ The automated checks enforce three import rules:
 | Layer | Checks | Runs |
 |---|---|---|
 | Unit | Parsing, storage and commands. Each rule accepts good data and rejects a planted fault | Every push to main and pull request |
-| Property | `as_of` never returns later data, over generated histories | Every push to main and pull request |
-| Leakage | Planted future values cannot be reached | Every push to main and pull request |
-| Reproduction | Rebuilding gives identical tables | Every push to main and pull request |
+| Property | `as_of` never returns later data, and later data never changes a forecast, over generated histories | Every push to main and pull request |
+| Leakage | Planted future values and other faults are stopped | Every push to main and pull request |
+| Reproduction | Rebuilding gives identical tables. Forecasts match a reference file on every type of computer | Every push to main and pull request |
+| Statistical | Intervals hold as often as they claim, on artificial data | Every push to main and pull request |
 | Real data | The downloaded data meets the criteria in [VALIDATION.md](VALIDATION.md) | By hand, after a download |
 | Contract | Live sources still have the expected form | Weekly. A failure shows on the Actions page |
 
@@ -133,8 +159,8 @@ None of this is built. The order and release numbers are in the [roadmap](DEVELO
 
 | Part | Design intention |
 |---|---|
-| Econometrics | Pure functions: arrays in, results out. No storage, network or clock |
-| Forecasting and evaluation | Every model returns a full distribution, not only a single number. Models never choose their own date. Outcomes are loaded only after the forecast is stored |
+| Statistical models and tests | Pure functions: arrays in, results out. No storage, network or clock |
+| Scoring | Reads stored forecasts, never models. Runs only from a committed experiment file |
 | Results | Each result carries a manifest: data vintages and hashes, code version, settings, random seed, and whether it is a backtest or a prospective forecast |
 | Machine learning | The same interface and scoring as the simple models, so they cannot get different data |
 | Dashboard | Reads stored results only. It fits no models and downloads nothing |
@@ -149,5 +175,6 @@ None of this is built. The order and release numbers are in the [roadmap](DEVELO
 | One package | Several services | Several people need to write at once |
 | DuckDB | SQLite, Postgres | Several people need to write at once |
 | Store whole vintages | Store only the changes | Size becomes a real problem |
+| Forecasts in their own database file | The same file as the data | Never, while rebuilding the data must not touch forecasts |
 | UK consumer prices from OECD editions of March 2007 to May 2018, then ONS | One source only | A better archive of past versions is found |
 | Build a small vintage store | Use MacroTrace, which is under the GPL | The project's licence changes |

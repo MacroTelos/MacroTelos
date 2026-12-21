@@ -15,6 +15,8 @@ import numpy.typing as npt
 import pandas as pd
 
 Frequency = Literal["M", "Q"]
+# What a series measures: prices as an index, output as a level, or a rate already in percent.
+Measure = Literal["index", "level", "rate"]
 
 PERIODS_PER_YEAR: dict[Frequency, int] = {"M": 12, "Q": 4}
 _LABEL: dict[Frequency, re.Pattern[str]] = {

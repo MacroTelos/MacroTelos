@@ -4,7 +4,7 @@
 
 MacroTelos is an open-source macroeconomic intelligence engine for historical economic data, econometric research and predictive modelling. It is an independent research project that sets out to answer the question above carefully and in the open.
 
-> **Status: early development.** The data engine works. Forecasting and machine learning are planned and **not built**, so there are no forecasting results.
+> **Status: early development.** The data engine works. The program can also make and store forecasts with simple benchmark models. It **cannot score them yet**, so there are no accuracy results. Other models and machine learning are planned and **not built**.
 
 ## What works today, and what is planned
 
@@ -14,7 +14,9 @@ MacroTelos is an open-source macroeconomic intelligence engine for historical ec
 | Look up a series exactly as it was known on a past date | **Works now** |
 | 14 validation rules, and comparison with national sources | **Works now** |
 | Revision statistics, charts and a data quality report | **Works now** |
-| Benchmark models, backtests and significance tests | Planned |
+| Simple benchmark forecasts for any past month since 2004, with 50%, 80% and 95% intervals, kept in a store that the program only adds to | **Works now**, in the current code but not in release 0.1.0 |
+| Scoring those forecasts, with significance tests | Planned next |
+| Standard statistical models | Planned |
 | Forecasts published before the outcome is known | Planned |
 | Interactive dashboard | Planned |
 | Machine learning models | Planned, after the simple models |
@@ -30,7 +32,7 @@ Economic figures change after they are published. In July 2012, the published fi
 | October to December 2011 | −0.36% | +0.07% |
 | January to March 2012 | −0.33% | +1.06% |
 
-Many forecasting tests use today's corrected figures. That gives the model information nobody had at the time, and makes it look better than it was. MacroTelos is being built to test each model on the data exactly as it stood on each past date. The data part is done.
+Many forecasting tests use today's corrected figures. That gives the model information nobody had at the time, and makes it look better than it was. MacroTelos is being built to test each model on the data exactly as it stood on each past date. The data part is done, and the first forecasts can be made. Scoring them comes next.
 
 ## Try it
 
@@ -87,6 +89,26 @@ uv run macrotelos data charts docs/figures
 
 Targets are `GBR.gdp`, `USA.gdp`, `USA.cpi`, `GBR.unemployment`, `USA.unemployment` and `GBR.cpi`. Other commands are `status`, `report`, `verify` and `rebuild`. To try everything without downloading, use made-up data: run `uv run macrotelos data demo`, then add `--demo` to the other commands.
 
+### Make forecasts from the past
+
+This makes every benchmark forecast for one date, using only what was known then, and stores it:
+
+```bash
+uv run macrotelos forecast make --from 2019-06 --to 2019-06
+```
+
+```bash
+uv run macrotelos forecast show GBR.gdp --made 2019-06
+```
+
+This lists how many forecasts could be compared with an outcome, and why the others could not. It does not say how good they were:
+
+```bash
+uv run macrotelos forecast scoreable --reasons
+```
+
+These are **not** predictions made in advance. They are made today from old data, and labelled that way.
+
 ## First results from real data
 
 These describe published statistics. They are not forecasts.
@@ -140,11 +162,14 @@ The comparison with the US Bureau of Economic Analysis, and the one of past UK e
 
 | Check on the software | Result |
 |---|---|
-| Automated tests | 162 passed, with the network blocked. 14 more pass on the real data |
+| Automated tests | 340 passed, with the network blocked. 21 more pass on the real data |
 | Random histories compared with a plain definition of `as_of` | 1,000, no differences |
-| Test coverage | 97% |
-| Deliberate bugs planted in the code | 15 of 15 caught |
-| Acceptance criteria for the data engine | **23 of 23 met.** The checks pass on Linux, an Apple-chip Mac and an Intel Mac |
+| Random histories in which later figures were changed | 1,000, no forecast changed |
+| Test coverage | 98% |
+| Deliberate bugs planted in the data code | 15 of 15 caught |
+| Deliberate bugs planted in the forecasting code | 23 of 24 caught. The other now has a test |
+| Acceptance criteria for the data engine | **23 of 23 met** |
+| Acceptance criteria for the forecasting foundations | **12 of 12 met.** Forecasts agree within 2e-15 on Linux, an Apple-chip Mac and an Intel Mac |
 
 [Validation](docs/VALIDATION.md) lists the rules, the evidence for each criterion and the known limits.
 
@@ -158,11 +183,13 @@ The comparison with the US Bureau of Economic Analysis, and the one of past UK e
 | Validation | 14 rules. They look for missing months, changes of definition, unit or base year, and rewritten history |
 | Store | Adds new versions and never overwrites old ones. It can be rebuilt exactly from the raw files |
 | `as_of` | Returns one whole version of a series as known at the end of a given day, with its source credit. Refuses if the right source is not loaded |
+| Forecasts | Hands each model plain figures only, so it cannot look anything up. Stores each forecast with the edition and code it came from |
+| Outcomes | Finds the figure a forecast should be compared with, or says why there is none. Models cannot reach this part |
 
 ## What is planned
 
-1. **Forecast from the past,** giving each model only what was known on that date.
-2. **Compare every model with a simple rule,** such as "no change from last month".
+1. **Score the simple rules,** such as "no change from last month", under settings published first.
+2. **Compare standard statistical models with them,** on the same dates.
 3. **Show uncertainty,** and check whether the stated uncertainty was honest.
 4. **Publish forecasts in advance,** then score all of them, good or bad.
 5. **Add machine learning models** only then, scored in exactly the same way as the simple ones.
@@ -193,17 +220,18 @@ The evidence is in [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) and [docs/ECONOM
 
 | Document | Read it for |
 |---|---|
-| [Validation](docs/VALIDATION.md) | How the data is checked, with the evidence and its limits |
+| [Validation](docs/VALIDATION.md) | How the data and the forecasting code are checked, with the evidence and its limits |
 | [Data quality report](docs/DATA_QUALITY.md) | Every warning raised on the real data |
 | [Data sources](docs/DATA_SOURCES.md) | Where the data comes from, its problems and its terms |
-| [Economic methodology](docs/ECONOMIC_METHODOLOGY.md) | The planned models and tests, and the known problems in the design |
+| [Economic methodology](docs/ECONOMIC_METHODOLOGY.md) | How forecasts are made, the planned models and tests, and 12 corrections made to the design |
 | [Architecture](docs/ARCHITECTURE.md) | How the software is organised, and what is missing |
 | [Roadmap](docs/DEVELOPMENT_ROADMAP.md) | What comes next |
 | [Related work](docs/RELATED_WORK.md) | What already exists |
 
 ## Limits
 
-- **It does not forecast yet.** The design for forecasting has [known problems](docs/ECONOMIC_METHODOLOGY.md#13-known-problems-in-this-design) that must be fixed first.
+- **It does not measure accuracy yet,** so nobody can say how good its forecasts are.
+- **Some early intervals are too narrow.** The worst case is UK unemployment a year ahead, at the earliest dates. [Validation](docs/VALIDATION.md#5-forecasting-foundations) gives the figures.
 - Only the US and UK are covered.
 - It is not investment advice, and it will not produce trading signals.
 - A good past record does not guarantee a good future one.
