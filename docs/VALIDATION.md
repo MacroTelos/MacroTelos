@@ -113,7 +113,7 @@ These were written before the code, and their limits were not changed afterwards
 
 This part makes forecasts with simple benchmark models, stores them, and finds the outcome each should be compared with. It does not score them. The criteria were approved before the code was written, and have not been changed. The methods are in [ECONOMIC_METHODOLOGY.md](ECONOMIC_METHODOLOGY.md), sections 2 to 5.
 
-**State on 20 December 2026: 11 of 12 met. Number 11 waits for the checks on GitHub.**
+**State on 21 December 2026: 12 of 12 met.**
 
 | # | Criterion | Evidence |
 |---|---|---|
@@ -127,7 +127,7 @@ This part makes forecasts with simple benchmark models, stores them, and finds t
 | 8 | Each of the four outcome definitions reads the right edition. A change of definition, or a month never collected, is refused with a reason | Automated test |
 | 9 | A stored forecast cannot be replaced or duplicated. It records its date, edition, model, version, horizon, sample, interval and data fingerprint | Automated test |
 | 10 | Each planted fault is caught: later figure, later revision, wrong edition date, shifted target, growth taken twice, missing figure, duplicate record, invalid setting | Automated test |
-| 11 | Results agree within 1e-6 on Linux, Apple-chip and Intel Macs. Types pass, coverage is at least 90%, and the tests need no network | **Partly met.** Types, coverage (98%) and the blocked network pass on an Apple-chip Mac. The other two computers have not been tried. Method: each computer makes 216 forecasts from synthetic data and must stay within 5e-7 of a reference file, so any two agree within 1e-6. Dates, editions and data fingerprints must match exactly |
+| 11 | Results agree within 1e-6 on Linux, Apple-chip and Intel Macs. Types pass, coverage is at least 90%, and the tests need no network | **Met on 21 December 2026,** on Linux, an Apple-chip Mac and an Intel Mac. On each, all 340 tests passed with the network blocked, strict types passed and coverage was 97.7%. Each made 216 forecasts from synthetic data and compared them with a reference file written on another Apple-chip Mac. Dates, editions and data fingerprints matched exactly. The largest differences were 8.9e-16, 0 and 8.9e-16, against an allowance of 5e-7. So any two computers agree within 2e-15 |
 | 12 | No accuracy figure on real data is produced | No code compares a forecast with an outcome |
 
 **Planted bugs.** 24 deliberate bugs were put into a copy of the forecasting code, one at a time. The tests caught 23. The one they missed, accepting an assumed release date, was covered by a second check, so no wrong forecast resulted. It now has its own error and test, and is caught.

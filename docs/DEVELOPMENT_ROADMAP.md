@@ -19,7 +19,7 @@ Phases 1 to 5 answer the main research question. Phases 6 to 8 are extensions, a
 
 | Step | Result | State |
 |---|---|---|
-| A | **Foundations:** forecast dates, benchmarks with intervals, outcome definitions, stored forecasts | Built. One of its 12 criteria waits for the checks on GitHub |
+| A | **Foundations:** forecast dates, benchmarks with intervals, outcome definitions, stored forecasts | Built. All 12 criteria met |
 | B | **Standard models:** autoregression, ARMA, seasonal ARIMA and damped-trend smoothing | Planned |
 | C | **Scoring:** published experiment files, accuracy, interval coverage and significance tests. Also the same models on today's revised data, to measure how much that misstates accuracy | Planned |
 | D | **Structural breaks and event periods** | Planned |

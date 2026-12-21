@@ -169,7 +169,7 @@ The comparison with the US Bureau of Economic Analysis, and the one of past UK e
 | Deliberate bugs planted in the data code | 15 of 15 caught |
 | Deliberate bugs planted in the forecasting code | 23 of 24 caught. The other now has a test |
 | Acceptance criteria for the data engine | **23 of 23 met** |
-| Acceptance criteria for the forecasting foundations | **11 of 12 met.** The last needs the same results on Linux and an Intel Mac, which has not been tried |
+| Acceptance criteria for the forecasting foundations | **12 of 12 met.** Forecasts agree within 2e-15 on Linux, an Apple-chip Mac and an Intel Mac |
 
 [Validation](docs/VALIDATION.md) lists the rules, the evidence for each criterion and the known limits.
 
