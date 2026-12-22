@@ -1,6 +1,6 @@
 """Faults planted on purpose. Each must be stopped, or must show up in the numbers."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 
@@ -19,10 +19,10 @@ from macrotelos.data.store import Store
 from macrotelos.data.synthetic import synthetic_catalogue
 from macrotelos.forecasting.benchmarks import BaseEffect
 from macrotelos.forecasting.engine import make_forecasts
-from macrotelos.forecasting.models import Model
+from macrotelos.forecasting.models import History, Model
 from macrotelos.forecasting.outcomes import OutcomeBook
 from macrotelos.forecasting.records import Forecast
-from macrotelos.forecasting.sample import Floats, Sample
+from macrotelos.forecasting.sample import Sample
 from tests.conftest import NOW, artifact, make_vintage, smooth_index
 
 SERIES = "synthetic.oecd.stes_rev.USA."
@@ -96,11 +96,11 @@ class Straight:
     version: str = "1"
 
     @property
-    def settings(self) -> Mapping[str, int]:
+    def settings(self) -> Mapping[str, int | float | str]:
         return {}
 
-    def forecasts(self, sample: Sample, steps: int) -> Floats:
-        return np.asarray(sample.figures + self.slope * steps, dtype=np.float64)
+    def forecasts(self, sample: Sample, steps: Sequence[int], since: int = 0) -> History:
+        return History(np.stack([sample.figures + self.slope * step for step in steps]))
 
 
 def prices_that_return_to_normal(months: pd.PeriodIndex, known_to: pd.Period) -> pd.Series:

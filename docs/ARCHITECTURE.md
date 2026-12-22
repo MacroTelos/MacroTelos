@@ -41,8 +41,9 @@ class InformationSet:
 **Forecasts.**
 
 - A model receives a `Sample`: figures, their first date and their unit. It is a sealed copy, with no link back to the data.
-- `engine.py` checks each edition's date again, works out the steps ahead and asks each model for a forecast and its past errors.
+- `engine.py` checks each edition's date again, works out the steps ahead and asks each model once for all horizons. The answer holds a forecast from every earlier position in the edition, which gives the past errors.
 - A `Forecast` is one row with everything needed to repeat it: edition, sample, data hash, model version and settings, code hash, interval and source credit. If it could not be made, the row holds the reason.
+- Models that estimate something can also store what happened: the parameters, any retry, and the exact past dates whose fit failed. No current model does. Files written before these columns existed still open, and their fingerprints still match.
 - `ForecastStore` can add and read. It has no way to change or delete. Making the same forecast again changes nothing. A different one for the same place is refused.
 - **Limit.** The store is a local file, so its owner could still edit it with other tools. Each row has a fingerprint that shows accidental changes, not deliberate ones. This is why a locally stored forecast never counts as made in advance.
 

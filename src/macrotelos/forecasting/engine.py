@@ -6,6 +6,8 @@ This module cannot load outcomes, and neither can the models it runs. The import
 
 import hashlib
 import json
+from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -19,7 +21,14 @@ from macrotelos.data.catalogue import Catalogue, TargetSpec
 from macrotelos.data.information import InformationSet, SeriesView
 from macrotelos.forecasting.benchmarks import BENCHMARKS
 from macrotelos.forecasting.distributions import FEWEST_DF, LEVELS, MOST_DF
-from macrotelos.forecasting.models import FEWEST_ERRORS, FIGURES_BEFORE_ERRORS, Model, predict
+from macrotelos.forecasting.models import (
+    FEWEST_ERRORS,
+    FIGURES_BEFORE_ERRORS,
+    FitNotes,
+    Model,
+    Prediction,
+    predict_each,
+)
 from macrotelos.forecasting.origins import HORIZONS, is_origin, kind_of, plan
 from macrotelos.forecasting.records import EVIDENCE, Forecast
 from macrotelos.forecasting.sample import UNITS, Sample
@@ -27,6 +36,9 @@ from macrotelos.forecasting.sample import UNITS, Sample
 # One OECD edition (October 2011) starts US and UK output in 1955 instead of 1960. Starting every
 # sample here keeps that accident out of the results.
 HISTORY_FROM = 1960
+
+# Why a forecast could not be made. The text is stored in its place.
+Problem = NoVintageError | CannotForecastError
 
 
 def make_forecasts(
@@ -49,7 +61,9 @@ def make_forecasts(
         frequency, measure = kind_of_target(catalogue, target)
         if not is_origin(origin, frequency):
             continue
+        source = _read(known, target.id, frequency, measure)
         for model in (models or BENCHMARKS)[measure]:
+            results = _run(model, source)
             for horizon in HORIZONS[frequency]:
                 common: dict[str, Any] = {
                     "evidence": EVIDENCE,
@@ -65,12 +79,11 @@ def make_forecasts(
                     "code_sha256": code,
                     "made_at": made_at,
                 }
-                try:
-                    details = _forecast(known, target.id, measure, model, horizon)
-                except (NoVintageError, CannotForecastError) as problem:
-                    made.append(Forecast(**common, status="not_made", reason=str(problem)))
+                result = results[horizon]
+                if isinstance(result, dict):
+                    made.append(Forecast(**common, status="made", reason="", **result))
                 else:
-                    made.append(Forecast(**common, status="made", reason="", **details))
+                    made.append(Forecast(**common, status="not_made", reason=str(result)))
     return made
 
 
@@ -109,17 +122,56 @@ def code_fingerprint() -> str:
     return hashlib.sha256("\n".join(parts).encode()).hexdigest()
 
 
-def _forecast(
-    known: InformationSet, target: str, measure: Measure, model: Model, horizon: int
-) -> dict[str, Any]:
-    view = known.series(target)
-    sample = sample_from(view, measure, known.as_of)
-    task = plan(known.as_of.date(), sample.last, horizon)
-    prediction = predict(model, sample, task.steps)
-    distribution = prediction.distribution
+@dataclass(frozen=True)
+class _Source:
+    """One target's edition, ready for a model, with the number of steps for each horizon."""
+
+    view: SeriesView
+    sample: Sample
+    steps: dict[int, int | CannotForecastError]
+
+
+def _read(
+    known: InformationSet, target: str, frequency: Frequency, measure: Measure
+) -> _Source | dict[int, Problem]:
+    """Load what was known about a target. If that fails, every horizon gets the same reason."""
+    try:
+        view = known.series(target)
+        sample = sample_from(view, measure, known.as_of)
+    except (NoVintageError, CannotForecastError) as problem:
+        return dict.fromkeys(HORIZONS[frequency], problem)
+    steps: dict[int, int | CannotForecastError] = {}
+    for horizon in HORIZONS[frequency]:
+        try:
+            steps[horizon] = plan(known.as_of.date(), sample.last, horizon).steps
+        except CannotForecastError as problem:
+            steps[horizon] = problem
+    return _Source(view, sample, steps)
+
+
+def _run(
+    model: Model, source: _Source | dict[int, Problem]
+) -> Mapping[int, dict[str, Any] | Problem]:
+    """Forecast every horizon with one call to the model."""
+    if not isinstance(source, _Source):
+        return source
+    ahead = sorted({n for n in source.steps.values() if isinstance(n, int)})
+    predictions = predict_each(model, source.sample, ahead) if ahead else {}
+    results: dict[int, dict[str, Any] | Problem] = {}
+    for horizon, steps in source.steps.items():
+        result = predictions[steps] if isinstance(steps, int) else steps
+        if isinstance(result, Prediction) and isinstance(steps, int):
+            results[horizon] = _details(source, steps, result)
+        elif isinstance(result, CannotForecastError):
+            results[horizon] = result
+    return results
+
+
+def _details(source: _Source, steps: int, prediction: Prediction) -> dict[str, Any]:
+    view, sample, distribution = source.view, source.sample, prediction.distribution
     bounds = {level: distribution.interval(level) for level in LEVELS}
     return {
-        "steps": task.steps,
+        "steps": steps,
         "centre": distribution.centre,
         "scale": distribution.scale,
         "df": distribution.df,
@@ -136,6 +188,25 @@ def _forecast(
         "definition_id": view.vintage.definition_id,
         "data_sha256": view.vintage.content_sha256,
         "credit": view.attribution,
+        **_fit_details(prediction.notes),
+    }
+
+
+def _fit_details(notes: FitNotes | None) -> dict[str, Any]:
+    if notes is None:
+        return {}
+    return {
+        "software": notes.own.software,
+        "parameters": json.dumps(notes.own.parameters),
+        "at_limit": notes.own.at_limit,
+        "weakly_identified": notes.own.weakly_identified,
+        "library_shortfall": notes.own.library_shortfall,
+        "retried": notes.own.retried,
+        "refits": notes.refits,
+        "refits_retried": notes.refits_retried,
+        "refits_failed": " ".join(notes.refits_failed),
+        "carried": " ".join(notes.carried),
+        "unfitted": " ".join(notes.unfitted),
     }
 
 

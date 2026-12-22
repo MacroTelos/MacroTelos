@@ -8,13 +8,13 @@ random walk with drift in the level is the historical mean of growth. For prices
 monthly change from a year ago gives no change in the 12-month rate.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
 
 from macrotelos.core.periods import Measure
-from macrotelos.forecasting.models import Model
+from macrotelos.forecasting.models import History, Model
 from macrotelos.forecasting.sample import Floats, Sample, in_target_units, lagged
 
 
@@ -22,6 +22,10 @@ def _needs(sample: Sample, measure: Measure) -> Floats:
     if sample.measure != measure:
         raise ValueError(f"this method needs figures of type {measure!r}, not {sample.measure!r}")
     return np.asarray(np.log(sample.figures), dtype=np.float64)
+
+
+def _same_at_every_step(made: Floats, steps: Sequence[int]) -> History:
+    return History(np.tile(made, (len(steps), 1)))
 
 
 @dataclass(frozen=True)
@@ -32,11 +36,11 @@ class NoChange:
     version: str = "1"
 
     @property
-    def settings(self) -> Mapping[str, int]:
+    def settings(self) -> Mapping[str, int | float | str]:
         return {}
 
-    def forecasts(self, sample: Sample, steps: int) -> Floats:
-        return in_target_units(sample)
+    def forecasts(self, sample: Sample, steps: Sequence[int], since: int = 0) -> History:
+        return _same_at_every_step(in_target_units(sample), steps)
 
 
 @dataclass(frozen=True)
@@ -47,15 +51,15 @@ class HistoricalMean:
     version: str = "1"
 
     @property
-    def settings(self) -> Mapping[str, int]:
+    def settings(self) -> Mapping[str, int | float | str]:
         return {}
 
-    def forecasts(self, sample: Sample, steps: int) -> Floats:
+    def forecasts(self, sample: Sample, steps: Sequence[int], since: int = 0) -> History:
         logs = _needs(sample, "level")
         # Quarterly changes add up to the total change, so their average needs only the two ends.
         quarters = np.arange(len(logs), dtype=np.float64)
         quarters[0] = np.nan
-        return np.asarray(100 * (logs - logs[0]) / quarters, dtype=np.float64)
+        return _same_at_every_step(100 * (logs - logs[0]) / quarters, steps)
 
 
 @dataclass(frozen=True)
@@ -71,13 +75,13 @@ class RollingMean:
             raise ValueError("a rolling mean needs at least one quarter")
 
     @property
-    def settings(self) -> Mapping[str, int]:
+    def settings(self) -> Mapping[str, int | float | str]:
         return {"quarters": self.quarters}
 
-    def forecasts(self, sample: Sample, steps: int) -> Floats:
+    def forecasts(self, sample: Sample, steps: Sequence[int], since: int = 0) -> History:
         logs = _needs(sample, "level")
         change = logs - lagged(logs, self.quarters)
-        return np.asarray(100 * change / self.quarters, dtype=np.float64)
+        return _same_at_every_step(100 * change / self.quarters, steps)
 
 
 @dataclass(frozen=True)
@@ -97,13 +101,16 @@ class BaseEffect:
             raise ValueError("a calendar-month average needs at least one year")
 
     @property
-    def settings(self) -> Mapping[str, int]:
+    def settings(self) -> Mapping[str, int | float | str]:
         return {"years": self.years}
 
-    def forecasts(self, sample: Sample, steps: int) -> Floats:
+    def forecasts(self, sample: Sample, steps: Sequence[int], since: int = 0) -> History:
         logs = _needs(sample, "index")
         monthly = logs - lagged(logs, 1)
         usual = np.mean([lagged(monthly, 12 * y) for y in range(self.years)], axis=0)
+        return History(np.stack([self._ahead(logs, usual, step) for step in steps]))
+
+    def _ahead(self, logs: Floats, usual: Floats, steps: int) -> Floats:
         known = logs - lagged(logs, 12 - steps) if steps < 12 else np.zeros(len(logs))
         total = np.array(known)
         for ahead in range(max(1, steps - 11), steps + 1):
