@@ -36,6 +36,7 @@ dev = [
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "pytest-socket>=0.8.1",
+    "pytest-xdist>=3.6",
     "ruff>=0.17.8",
     "types-pyyaml>=6.0.12",
 ]
@@ -143,6 +144,7 @@ source_modules = [
     "macrotelos.forecasting.distributions",
     "macrotelos.forecasting.models",
     "macrotelos.forecasting.benchmarks",
+    "macrotelos.forecasting.estimated",
 ]
 forbidden_modules = [
     "macrotelos.data",

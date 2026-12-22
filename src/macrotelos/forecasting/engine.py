@@ -6,9 +6,12 @@ This module cannot load outcomes, and neither can the models it runs. The import
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping, Sequence
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import repeat
+from multiprocessing import get_context
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +24,7 @@ from macrotelos.data.catalogue import Catalogue, TargetSpec
 from macrotelos.data.information import InformationSet, SeriesView
 from macrotelos.forecasting.benchmarks import BENCHMARKS
 from macrotelos.forecasting.distributions import FEWEST_DF, LEVELS, MOST_DF
+from macrotelos.forecasting.estimated import ESTIMATED
 from macrotelos.forecasting.models import (
     FEWEST_ERRORS,
     FIGURES_BEFORE_ERRORS,
@@ -37,6 +41,9 @@ from macrotelos.forecasting.sample import UNITS, Sample
 # sample here keeps that accident out of the results.
 HISTORY_FROM = 1960
 
+Models = Mapping[Measure, tuple[Model, ...]]
+MODELS: Models = {measure: (*BENCHMARKS[measure], *ESTIMATED[measure]) for measure in BENCHMARKS}
+
 # Why a forecast could not be made. The text is stored in its place.
 Problem = NoVintageError | CannotForecastError
 
@@ -45,7 +52,7 @@ def make_forecasts(
     known: InformationSet,
     catalogue: Catalogue,
     made_at: datetime,
-    models: dict[Measure, tuple[Model, ...]] | None = None,
+    models: Models = MODELS,
 ) -> list[Forecast]:
     """Forecast every target from the moment `known` describes, which must end a month.
 
@@ -62,7 +69,7 @@ def make_forecasts(
         if not is_origin(origin, frequency):
             continue
         source = _read(known, target.id, frequency, measure)
-        for model in (models or BENCHMARKS)[measure]:
+        for model in models[measure]:
             results = _run(model, source)
             for horizon in HORIZONS[frequency]:
                 common: dict[str, Any] = {
@@ -85,6 +92,28 @@ def make_forecasts(
                 else:
                     made.append(Forecast(**common, status="not_made", reason=str(result)))
     return made
+
+
+def make_for_dates(
+    known: Sequence[InformationSet],
+    catalogue: Catalogue,
+    made_at: datetime,
+    models: Models = MODELS,
+    workers: int = 1,
+) -> Iterator[list[Forecast]]:
+    """Yield the forecasts of each date in order, using several processes if asked.
+
+    Each date is worked out alone, so the number of processes cannot change a figure.
+    """
+    if min(workers, len(known)) <= 1:
+        for one in known:
+            yield make_forecasts(one, catalogue, made_at, models)
+        return
+    # Starting afresh, not copying this process, behaves the same on every system.
+    with ProcessPoolExecutor(min(workers, len(known)), get_context("spawn")) as pool:
+        yield from pool.map(
+            make_forecasts, known, repeat(catalogue), repeat(made_at), repeat(models)
+        )
 
 
 def kind_of_target(catalogue: Catalogue, target: TargetSpec) -> tuple[Frequency, Measure]:
@@ -116,9 +145,13 @@ def sample_from(view: SeriesView, measure: Measure, as_of: datetime) -> Sample:
 
 
 def code_fingerprint() -> str:
-    """Hash the forecasting source files, so that a record shows which code made it."""
-    files = sorted(Path(__file__).parent.glob("*.py"))
-    parts = [f"{f.name}:{hashlib.sha256(f.read_bytes()).hexdigest()}" for f in files]
+    """Hash every source file that affects a forecast, so a record shows which code made it."""
+    package = Path(__file__).parent.parent
+    files = [*package.glob("econometrics/*.py"), *package.glob("forecasting/*.py")]
+    parts = [
+        f"{f.parent.name}/{f.name}:{hashlib.sha256(f.read_bytes()).hexdigest()}"
+        for f in sorted(files)
+    ]
     return hashlib.sha256("\n".join(parts).encode()).hexdigest()
 
 

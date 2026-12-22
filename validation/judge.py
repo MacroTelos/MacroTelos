@@ -8,8 +8,8 @@ from statsmodels.tsa.holtwinters import ExponentialSmoothing
 
 from macrotelos.econometrics.airline import AirlineFits, AirlineProblem, twice_differenced
 from macrotelos.econometrics.arma import ArmaFits, ArmaProblem
-from macrotelos.econometrics.damped_trend import DampedTrendFits
-from macrotelos.econometrics.estimation import Estimate, Fitted, NotConvergedError
+from macrotelos.econometrics.damped_trend import DampedTrendFits, DampedTrendProblem
+from macrotelos.econometrics.estimation import Estimate, Fitted, NotConvergedError, Problem
 from macrotelos.econometrics.search import Floats
 from validation.reference import (
     AirlineReference,
@@ -36,6 +36,13 @@ REFERENCES: dict[Kind, type[AirlineReference | ArmaReference | DampedReference]]
     "arma": ArmaReference,
     "damped": DampedReference,
 }
+
+
+def problem_for(kind: Kind, x: Floats) -> Problem:
+    """Return the package's problem for the whole series."""
+    if kind == "airline":
+        return AirlineProblem(twice_differenced(x))
+    return ArmaProblem(x) if kind == "arma" else DampedTrendProblem(x)
 
 
 @dataclass(frozen=True)

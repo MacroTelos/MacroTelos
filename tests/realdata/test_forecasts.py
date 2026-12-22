@@ -15,6 +15,7 @@ import pytest
 from macrotelos.core.config import load_settings
 from macrotelos.core.periods import month_end
 from macrotelos.data.pipeline import Workspace
+from macrotelos.forecasting.benchmarks import BENCHMARKS
 from macrotelos.forecasting.engine import kind_of_target, make_forecasts
 from macrotelos.forecasting.origins import origins_between
 from macrotelos.forecasting.outcomes import OutcomeBook
@@ -54,7 +55,11 @@ def real() -> Iterator[Workspace]:
 @pytest.fixture(scope="module")
 def forecasts(real: Workspace) -> list[Forecast]:
     days = origins_between(date(2004, 1, 1), date(2026, 11, 1), NOW)
-    return [f for day in days for f in make_forecasts(real.known_at(day), real.catalogue, NOW)]
+    return [
+        forecast
+        for day in days
+        for forecast in make_forecasts(real.known_at(day), real.catalogue, NOW, BENCHMARKS)
+    ]
 
 
 @pytest.fixture(scope="module")

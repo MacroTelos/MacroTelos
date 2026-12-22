@@ -17,7 +17,7 @@ from macrotelos.data.pipeline import Workspace
 from macrotelos.data.records import Vintage
 from macrotelos.data.store import Store
 from macrotelos.data.synthetic import synthetic_catalogue
-from macrotelos.forecasting.benchmarks import BaseEffect
+from macrotelos.forecasting.benchmarks import BENCHMARKS, BaseEffect
 from macrotelos.forecasting.engine import make_forecasts
 from macrotelos.forecasting.models import History, Model
 from macrotelos.forecasting.outcomes import OutcomeBook
@@ -45,13 +45,13 @@ def test_a_later_edition_under_an_earlier_date_is_stopped(full_demo: Workspace) 
     later = full_demo.known_at(date(2010, 7, 31)).series("USA.cpi")
     mixed = InformationSet(cutoff(DAY), {"USA.cpi": later})
     with pytest.raises(LookAheadError, match="ed:201007, was not known on 2010-06-30"):
-        make_forecasts(mixed, full_demo.catalogue, NOW)
+        make_forecasts(mixed, full_demo.catalogue, NOW, BENCHMARKS)
 
 
 def test_an_assumed_release_date_is_not_taken_for_an_edition(full_demo: Workspace) -> None:
     guessed = full_demo.known_at(date(2006, 6, 30), allow_assumed_release=True)
     with pytest.raises(LookAheadError, match=r"GBR\.cpi was cut back using an assumed release"):
-        make_forecasts(guessed, full_demo.catalogue, NOW)
+        make_forecasts(guessed, full_demo.catalogue, NOW, BENCHMARKS)
 
 
 def test_an_edition_rewritten_later_does_not_reach_back(
@@ -67,8 +67,10 @@ def test_an_edition_rewritten_later_does_not_reach_back(
         known_from=cutoff(date(2010, 8, 9)),
         values=june.values * (1 + np.cos(np.arange(244)) / 50),
     )
-    alone = make_forecasts(known_on(DAY, [june], made_up, licences), made_up, NOW)
-    both = make_forecasts(known_on(DAY, [june, rewritten], made_up, licences), made_up, NOW)
+    alone = make_forecasts(known_on(DAY, [june], made_up, licences), made_up, NOW, BENCHMARKS)
+    both = make_forecasts(
+        known_on(DAY, [june, rewritten], made_up, licences), made_up, NOW, BENCHMARKS
+    )
     assert len(made(alone)) == 10
     assert alone == both
     september = known_on(date(2010, 9, 30), [june, rewritten], made_up, licences)
@@ -84,7 +86,7 @@ def test_an_edition_with_the_wrong_date_is_stopped(
         made_up.series_spec(SERIES + "M.CP"), DAY, smooth_index("1990-01", "2010-07")
     )
     with pytest.raises(LookAheadError, match="2010-07 had not ended by 2010-06-30"):
-        make_forecasts(known_on(DAY, [wrong], made_up, licences), made_up, NOW)
+        make_forecasts(known_on(DAY, [wrong], made_up, licences), made_up, NOW, BENCHMARKS)
 
 
 @dataclass(frozen=True)
@@ -176,18 +178,15 @@ def test_growth_is_taken_once(catalogue: Catalogue, licences: LicenceBook) -> No
     wobble = np.sin(np.arange(len(quarters))) / 1e4
     level = pd.Series(1e6 * 1.01 ** np.arange(len(quarters)) * (1 + wobble), index=quarters)
     spec = made_up.series_spec(SERIES + "Q.B1GQ_Q")
-    forecasts = made(
-        make_forecasts(
-            known_on(DAY, [make_vintage(spec, DAY, level)], made_up, licences), made_up, NOW
-        )
-    )
+    known = known_on(DAY, [make_vintage(spec, DAY, level)], made_up, licences)
+    forecasts = made(make_forecasts(known, made_up, NOW, BENCHMARKS))
     assert len(forecasts) == 12
     for forecast in forecasts:
         assert forecast.centre == pytest.approx(100 * np.log(1.01), abs=0.03)
     growth = level.pct_change().dropna() * 100
     again = make_vintage(spec, DAY, growth - growth.mean())
     with pytest.raises(ValueError, match="Are these growth rates"):
-        make_forecasts(known_on(DAY, [again], made_up, licences), made_up, NOW)
+        make_forecasts(known_on(DAY, [again], made_up, licences), made_up, NOW, BENCHMARKS)
 
 
 def test_a_missing_row_is_stopped(full_demo: Workspace) -> None:
@@ -199,7 +198,7 @@ def test_a_missing_row_is_stopped(full_demo: Workspace) -> None:
         known.as_of, {"USA.cpi": replace(view, _values=values.drop(values.index[200]))}
     )
     with pytest.raises(ValueError, match="period with no row"):
-        make_forecasts(broken, full_demo.catalogue, NOW)
+        make_forecasts(broken, full_demo.catalogue, NOW, BENCHMARKS)
 
 
 def test_an_empty_edition_gives_a_reason(full_demo: Workspace) -> None:
@@ -207,6 +206,8 @@ def test_an_empty_edition_gives_a_reason(full_demo: Workspace) -> None:
     view = known.series("USA.cpi")
     empty = InformationSet(known.as_of, {"USA.cpi": replace(view, _values=view.values * np.nan)})
     reasons = {
-        f.reason for f in make_forecasts(empty, full_demo.catalogue, NOW) if f.target == "USA.cpi"
+        f.reason
+        for f in make_forecasts(empty, full_demo.catalogue, NOW, BENCHMARKS)
+        if f.target == "USA.cpi"
     }
     assert reasons == {"the edition holds no figures"}

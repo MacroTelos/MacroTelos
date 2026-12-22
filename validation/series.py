@@ -8,8 +8,11 @@ from dataclasses import dataclass
 from typing import Literal
 
 import numpy as np
+import pandas as pd
 
+from macrotelos.core.periods import Measure
 from macrotelos.econometrics.search import Floats
+from macrotelos.forecasting.sample import Sample
 
 Kind = Literal["airline", "arma", "damped"]
 Tails = Literal["normal", "heavy"]
@@ -94,3 +97,17 @@ def damped(shocks: Floats, setting: tuple[float, ...], size: float = 0.15) -> Fl
         level = forecast + alpha * e
         trend = damping * trend + alpha * beta * e
     return np.array(out)
+
+
+def published(measure: Measure, length: int, seed: int) -> Sample:
+    """Make published figures: output, a price index, or a jobless rate near 20."""
+    if measure == "level":
+        growth = Recipe("arma", (0.5, 0.2), "normal", length - 1, (61, seed)).make()
+        figures = np.exp(np.cumsum([1200, *growth]) / 100)
+        return Sample(measure, pd.Period("1970Q1", "Q"), figures)
+    first = pd.Period("1990-04", "M")
+    if measure == "index":
+        prices = Recipe("airline", (-0.4, -0.6), "normal", length, (62, seed)).make()
+        return Sample(measure, first, np.exp(prices / 100))
+    rate = Recipe("damped", (0.9, 0.3, 0.9), "normal", length, (63, seed)).make()
+    return Sample(measure, first, rate)

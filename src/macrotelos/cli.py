@@ -23,7 +23,8 @@ from macrotelos.data.report import quality_report
 from macrotelos.data.store import Store
 from macrotelos.data.synthetic import SyntheticWorld
 from macrotelos.data.validate import comparable
-from macrotelos.forecasting.engine import kind_of_target, make_forecasts
+from macrotelos.forecasting.benchmarks import BENCHMARKS
+from macrotelos.forecasting.engine import MODELS, kind_of_target, make_for_dates
 from macrotelos.forecasting.origins import origins_between
 from macrotelos.forecasting.outcomes import MAIN_RULE, OutcomeBook, Rule
 from macrotelos.forecasting.records import ForecastStore
@@ -223,12 +224,17 @@ def _forecast_file(workspace: Workspace) -> Path:
 def make_command(
     first: Annotated[datetime, typer.Option("--from", formats=["%Y-%m"], help="First month")],
     last: Annotated[datetime, typer.Option("--to", formats=["%Y-%m"], help="Last month")],
+    benchmarks_only: Annotated[
+        bool, typer.Option("--benchmarks-only", help="Leave out the models that estimate")
+    ] = False,
+    workers: Annotated[int, typer.Option(min=1, help="Dates to work on side by side")] = 1,
     demo: Demo = False,
 ) -> None:
-    """Make every benchmark forecast at the end of each month, and store it.
+    """Make every forecast at the end of each month, and store it.
 
     Each one uses only the editions known on that date. Monthly forecasts about January 2005 begin
-    in January 2004, so start there for a full set.
+    in January 2004, so start there for a full set. The benchmarks take seconds. The other models
+    estimate again at every past month, and take a minute or more for each date.
     """
     with _errors(), _open(load_settings(), demo) as workspace:
         now = datetime.now(UTC)
@@ -236,17 +242,18 @@ def make_command(
         if downloaded.empty:
             raise NoVintageError("Nothing is stored yet. Run `macrotelos data demo` first.")
         origins = origins_between(first.date(), last.date(), min(now, downloaded.min()))
-        made = [
-            forecast
-            for origin in origins
-            for forecast in make_forecasts(workspace.known_at(origin), workspace.catalogue, now)
-        ]
+        known = [workspace.known_at(origin) for origin in origins]
+        models = BENCHMARKS if benchmarks_only else MODELS
+        planned = refused = new = 0
         with ForecastStore(_forecast_file(workspace)) as store:
-            new = store.append(made)
-    refused = sum(f.status == "not_made" for f in made)
-    typer.echo(f"{len(made)} forecasts planned from {len(origins)} dates.")
-    typer.echo(f"  {len(made) - refused} made, {refused} not possible. The reasons are stored.")
-    typer.echo(f"  {new} added. {len(made) - new} were already stored and are unchanged.")
+            # Stored date by date, so a run that is stopped keeps every date it finished.
+            for made in make_for_dates(known, workspace.catalogue, now, models, workers):
+                new += store.append(made)
+                planned += len(made)
+                refused += sum(f.status == "not_made" for f in made)
+    typer.echo(f"{planned} forecasts planned from {len(origins)} dates.")
+    typer.echo(f"  {planned - refused} made, {refused} not possible. The reasons are stored.")
+    typer.echo(f"  {new} added. {planned - new} were already stored and are unchanged.")
 
 
 @forecast.command("show")

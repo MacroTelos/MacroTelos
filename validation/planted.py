@@ -13,12 +13,11 @@ from statsmodels.tsa.arima.model import ARIMA
 from statsmodels.tsa.holtwinters import ExponentialSmoothing
 from statsmodels.tsa.statespace.sarimax import SARIMAX
 
-from macrotelos.econometrics.airline import AirlineProblem, twice_differenced
-from macrotelos.econometrics.arma import ArmaProblem
-from macrotelos.econometrics.damped_trend import DAMPING, DampedTrendProblem
+from macrotelos.econometrics.airline import twice_differenced
+from macrotelos.econometrics.damped_trend import DAMPING
 from macrotelos.econometrics.estimation import Problem, Surface, check, estimate
 from macrotelos.econometrics.search import Box, Floats, climb
-from validation.judge import FITS
+from validation.judge import FITS, problem_for
 from validation.series import Kind, Recipe
 
 SHORT_BY = (1e-6, 1e-5, 1e-3)
@@ -56,12 +55,6 @@ class _Told:
 
     def library_answer(self) -> Floats:
         return self.answer
-
-
-def _problem(kind: Kind, x: Floats) -> Problem:
-    if kind == "airline":
-        return AirlineProblem(twice_differenced(x))
-    return ArmaProblem(x) if kind == "arma" else DampedTrendProblem(x)
 
 
 def _stopped_early(kind: Kind, x: Floats, steps: int) -> Floats:
@@ -114,7 +107,7 @@ def plant(recipe: Recipe) -> list[Trial]:
     """Fit one series. Then give its estimate, and every wrong one, to the check and procedure."""
     kind, x = recipe.kind, recipe.make()
     history = FITS[kind](x)
-    problem, surface = _problem(kind, x), history.surface(len(x) - 1)
+    problem, surface = problem_for(kind, x), history.surface(len(x) - 1)
     best = estimate(problem, surface)
     wrong: list[tuple[str, Floats]] = []
     with warnings.catch_warnings():
