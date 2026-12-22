@@ -1,0 +1,166 @@
+"""The declared fitting procedure, and the check that catches a fit which failed without saying so.
+
+A library warned in only one of the 226 poor fits seen while this was designed. So these tests plant
+failures that give no warning. The full validation run repeats them on 100 series for each model.
+"""
+
+from collections.abc import Callable
+
+import numpy as np
+import pytest
+
+from macrotelos.econometrics import estimation
+from macrotelos.econometrics.estimation import (
+    Estimate,
+    Grid,
+    NotConvergedError,
+    Problem,
+    Surface,
+    check,
+    estimate,
+)
+from macrotelos.econometrics.search import Box, Floats
+from validation.judge import FITS, compare
+from validation.planted import plant
+from validation.series import Kind, recipes
+
+KINDS: tuple[Kind, ...] = ("airline", "arma", "damped")
+LENGTHS: dict[Kind, int] = {"airline": 110, "arma": 176, "damped": 138}
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_converged_fit_meets_every_requirement(kind: Kind) -> None:
+    for recipe in recipes(kind, LENGTHS[kind], 10, seed=501):
+        x = recipe.make()
+        verdict = compare(recipe, x, FITS[kind](x).fit(len(x) - 1))
+        assert verdict.faults == (), verdict
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_every_planted_silent_failure_is_caught_and_put_right(kind: Kind) -> None:
+    trials = [trial for r in recipes(kind, LENGTHS[kind], 10, seed=502) for trial in plant(r)]
+    wrong = [t for t in trials if t.short > 1e-6]
+    assert len(wrong) >= 30
+    assert [t for t in wrong if not t.caught_by] == []
+    assert [t for t in wrong if t.short_after > 1e-6] == []
+    right = [t for t in trials if t.kind == "nothing planted"]
+    assert len(right) == 10
+    assert not any(t.caught_by for t in right)
+
+
+# The procedure itself, on a made-up likelihood with a low hill and a high one
+
+AXIS = np.linspace(-1, 1, 21)
+GRID = Grid((AXIS, AXIS))
+
+
+def two_hills(x: Floats) -> float:
+    low = 9 - 40 * ((x[0] + 0.6) ** 2 + (x[1] + 0.6) ** 2)
+    high = 10 - 40 * ((x[0] - 0.53) ** 2 + (x[1] - 0.57) ** 2)
+    return float(np.logaddexp(low, high))
+
+
+class Made:
+    """A made-up problem whose library gives whatever answer it is told to."""
+
+    box = Box(np.array([-1.0, -1.0]), np.array([1.0, 1.0]))
+
+    def __init__(self, answer: list[float], f: Callable[[Floats], float] = two_hills) -> None:
+        self.answer, self.f, self.calls = np.array(answer), f, 0
+
+    def log_likelihood(self, x: Floats) -> float:
+        self.calls += 1
+        return self.f(x)
+
+    def library_answer(self) -> Floats:
+        return self.answer
+
+    def surface(self) -> Surface:
+        values = np.array([self.f(node) for node in GRID.nodes])
+        return Surface(GRID, values, lambda node: np.array(GRID.nodes[node]))
+
+
+def test_a_lower_hill_is_left_for_the_higher_one() -> None:
+    problem = Made([-0.6, -0.6])
+    found = estimate(problem, problem.surface())
+    assert found.parameters == pytest.approx([0.53, 0.57], abs=1e-6)
+    assert found.library_shortfall == pytest.approx(1, abs=1e-3)
+    assert not found.retried
+    assert not found.at_limit
+    assert not found.weakly_identified
+
+
+@pytest.mark.parametrize("answer", [[np.nan, 0.0], [np.inf, 0.0]])
+def test_a_library_with_no_answer_does_not_stop_the_search(answer: list[float]) -> None:
+    problem = Made(answer)
+    found = estimate(problem, problem.surface())
+    assert found.parameters == pytest.approx([0.53, 0.57], abs=1e-6)
+    assert found.library_shortfall == np.inf
+
+
+def test_each_part_of_the_check_can_fail_alone() -> None:
+    problem = Made([0.0, 0.0])
+    surface, best = problem.surface(), np.array([0.53, 0.57])
+    hills = [GRID.hill(best), GRID.hill(np.array([-0.6, -0.6]))]
+    assert check(problem, surface, best, hills) == []
+    assert check(problem, surface, np.array([np.nan, 0.0]), hills) == ["finite"]
+    # Off the top by 0.0001, which costs 4e-7. No grid point is higher, so only a climb shows it.
+    assert check(problem, surface, best + np.array([1e-4, 0]), hills) == ["nearby"]
+    # A grid point that our own likelihood puts higher, while the library's sees nothing.
+    raised = Surface(GRID, surface.values + 1, surface.start)
+    assert check(problem, raised, best, hills) == ["grid"]
+    assert check(problem, surface, best, hills[:1]) == ["hills"]
+
+
+def test_the_retry_rescues_a_fit_and_is_recorded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With no climbing allowed, only the retry's own method can reach the top."""
+    monkeypatch.setattr("macrotelos.econometrics.search.MOST_STEPS", 0)
+    problem = Made([0.5, 0.5])
+    # The check cannot see anything either without a climb, so give it the real one.
+    real = estimation.check
+    verdicts: list[list[str]] = []
+
+    def checked(*given: object) -> list[str]:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("macrotelos.econometrics.search.MOST_STEPS", 60)
+            verdicts.append(real(*given))  # type: ignore[arg-type]
+        return verdicts[-1]
+
+    monkeypatch.setattr(estimation, "check", checked)
+    found = estimate(problem, problem.surface())
+    assert verdicts[0]
+    assert verdicts[1] == []
+    assert found.retried
+    assert found.parameters == pytest.approx([0.53, 0.57], abs=1e-5)
+
+
+def test_a_fit_that_still_fails_is_never_used(monkeypatch: pytest.MonkeyPatch) -> None:
+    tries = []
+
+    def refuse(_p: Problem, _s: Surface, x: Floats, _e: object) -> list[str]:
+        tries.append(x)
+        return ["nearby"]
+
+    monkeypatch.setattr(estimation, "check", refuse)
+    problem = Made([0.0, 0.0])
+    with pytest.raises(NotConvergedError, match="did not converge after the declared retry"):
+        estimate(problem, problem.surface())
+    assert len(tries) == 2
+
+
+def test_labels_mark_limits_and_parameters_the_figures_cannot_set() -> None:
+    def edge(x: Floats) -> float:
+        return float(-20 * (x[0] - 1.2) ** 2 - 0.3 * x[1] ** 2)
+
+    problem = Made([0.0, 0.5], edge)
+    found: Estimate = estimate(problem, problem.surface())
+    assert found.parameters == pytest.approx([1.0, 0.0], abs=1e-6)
+    assert found.at_limit
+    assert found.weakly_identified  # curvature 0.6, below 1
+
+
+def test_the_same_series_gives_the_same_estimate_to_the_last_digit() -> None:
+    for kind in KINDS:
+        x = recipes(kind, LENGTHS[kind], 3, seed=503)[2].make()
+        first, second = (FITS[kind](np.array(x)).fit(len(x) - 1) for _ in range(2))
+        assert first.parameters.tobytes() == second.parameters.tobytes()
