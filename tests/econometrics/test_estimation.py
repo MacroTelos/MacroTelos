@@ -132,6 +132,9 @@ def test_the_retry_rescues_a_fit_and_is_recorded(monkeypatch: pytest.MonkeyPatch
     assert verdicts[1] == []
     assert found.retried
     assert found.parameters == pytest.approx([0.53, 0.57], abs=1e-5)
+    # Nothing in the retry is random: it gives the same digits every time.
+    again = [estimate(problem, problem.surface()) for _ in range(3)]
+    assert {a.parameters.tobytes() for a in again} == {found.parameters.tobytes()}
 
 
 def test_a_fit_that_still_fails_is_never_used(monkeypatch: pytest.MonkeyPatch) -> None:
