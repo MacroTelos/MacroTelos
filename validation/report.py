@@ -338,6 +338,11 @@ def fits_section(run: Run) -> str:
   log-likelihood. The procedure put these right.
 - **R1 to R4** are the worst values found, against limits of {limits[0]:g}, {limits[1]:g},
   {limits[2]:g} and {limits[3]:g}. R3 leaves out weakly identified fits, as approved.
+- **A rule was clarified after results were seen.** In the first full run, 3 of the 5,200 fits
+  broke R3. All were damped-trend fits to 60 figures with alpha at zero. The ratio of beta to
+  alpha then changes nothing, but the label missed it, because that ratio was at a limit too.
+  Such fits are now labelled weakly identified, so R3 leaves them out. The project owner approved
+  this. No limit, estimate or forecast changed, and R1, R2 and R4 still apply to these fits.
 """
     )
 

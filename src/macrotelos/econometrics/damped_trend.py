@@ -9,6 +9,7 @@ alpha, so the share lies between 0 and 1. The starting level and trend have exac
 """
 
 import warnings
+from dataclasses import replace
 
 import numpy as np
 from scipy.signal import lfilter
@@ -16,6 +17,7 @@ from statsmodels.tsa.holtwinters import ExponentialSmoothing
 
 from macrotelos.core.errors import CannotForecastError
 from macrotelos.econometrics.estimation import (
+    AT_LIMIT,
     LEAST_SPREAD,
     LIBRARY_STEPS,
     Fitted,
@@ -121,6 +123,9 @@ class DampedTrendFits:
         problem = DampedTrendProblem(self._y[: end + 1])
         found = estimate(problem, self.surface(end))
         alpha, share, damping = found.parameters
+        if alpha - LEAST_ALPHA < AT_LIMIT:
+            # The share then changes nothing. Its curvature is not measured when it sits at a limit.
+            found = replace(found, weakly_identified=True)
         _, start = problem.solve(found.parameters)
         return Fitted(np.array([alpha, alpha * share, damping, *start]), found)
 

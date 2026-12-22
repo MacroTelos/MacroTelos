@@ -162,6 +162,31 @@ def test_labels_mark_limits_and_parameters_the_figures_cannot_set() -> None:
     assert found.weakly_identified  # curvature 0.6, below 1
 
 
+@pytest.mark.parametrize("number", [19, 84, 124])
+def test_a_damped_trend_that_never_updates_is_weakly_identified(number: int) -> None:
+    """With alpha at zero, the ratio of beta to alpha changes nothing, even at its own limit.
+
+    These three series broke requirement R3 in the first full validation run.
+    """
+    recipe = recipes("damped", 60, 200, seed=3201)[number]
+    x = recipe.make()
+    fitted = FITS["damped"](x).fit(len(x) - 1)
+    assert fitted.search is not None
+    assert fitted.search.parameters[0] < 1e-6
+    assert fitted.search.at_limit
+    assert fitted.search.weakly_identified
+    assert compare(recipe, x, fitted).faults == ()  # the likelihood and forecasts still agree
+
+
+def test_a_share_at_its_limit_is_not_enough_for_the_label() -> None:
+    x = recipes("damped", 412, 1, seed=3201)[0].make()  # alpha 1 and beta 0 made these figures
+    found = FITS["damped"](x).fit(len(x) - 1).search
+    assert found is not None
+    assert found.parameters[0] > 0.5
+    assert found.at_limit
+    assert not found.weakly_identified
+
+
 def test_the_same_series_gives_the_same_estimate_to_the_last_digit() -> None:
     for kind in KINDS:
         x = recipes(kind, LENGTHS[kind], 3, seed=503)[2].make()
