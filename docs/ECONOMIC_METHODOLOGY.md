@@ -300,7 +300,7 @@ The main GDP sample has 60 quarters. A model that is truly 10% better would be d
 - **How an interval is built.** Within the edition known at the time, the model forecasts again from every earlier date. The spread of those errors sets the width. At least 40 are needed, and the fewest in practice is 63 [L].
 - **Shape.** A Student-t distribution, which allows for larger surprises than a normal one. The errors decide how much larger. Errors are measured from zero, so a method that is always too high gets a wider interval.
 - **What it reflects:** shocks, and uncertainty about the model's parameters. **What it leaves out:** later revisions, and the choice of model. GDP intervals will therefore probably be too narrow.
-- **Short samples make long-range intervals too narrow.** On artificial data where the truth is known, an 80% interval held 76% of outcomes for the UK unemployment case, with 152 months of data and 16 steps ahead. With 500 months it held 79%. The table is in [VALIDATION.md](VALIDATION.md), section 5.
+- **Short samples make long-range intervals too narrow.** On artificial data where the truth is known, an 80% interval held 74% to 75% of outcomes for the UK unemployment case, with 138 months of data and 16 steps ahead. With 500 months it held 79%. The table is in [VALIDATION.md](VALIDATION.md), section 5.
 - **Planned:** if the 80% interval historically contained the outcome 60% of the time, that figure will appear next to the forecast.
 - Coverage is itself uncertain. With 60 forecasts, a perfect 80% interval would still show anything from about 70% to 90%.
 

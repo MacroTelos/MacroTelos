@@ -144,14 +144,17 @@ Each benchmark was run 6,000 times on an artificial economy in which it is the r
 | 500 figures | 14 | Prices, base effect | 79.3%, 95.0% | 79.3%, 95.0% |
 | 500 figures | 7 | Unemployment, no change | 78.8%, 94.9% | 79.8%, 94.8% |
 | 500 figures | 16 | Unemployment, no change | 78.8%, 94.8% | 79.1%, **93.9%** |
-| 180 quarters | 5 | GDP, rolling mean | 78.8%, 94.7% | 78.7%, 94.2% |
+| 179 quarters | 2 | GDP, rolling mean | 78.5%, 94.8% | 81.0%, 95.1% |
+| 176 quarters | 5 | GDP, rolling mean | 79.1%, 94.9% | 79.5%, 94.3% |
 | 229 months | 5 | Prices, base effect | 78.2%, 94.7% | 79.2%, 94.2% |
 | 229 months | 14 | Prices, base effect | 78.8%, 94.8% | **77.5%, 93.6%** |
-| 152 months | 7 | Unemployment, no change | 78.1%, 94.3% | 78.5%, **93.3%** |
-| 152 months | 16 | Unemployment, no change | **76.4%, 92.2%** | **76.4%, 92.2%** |
+| 147 months | 7 | Unemployment, no change | 78.2%, 94.2% | **77.7%, 93.6%** |
+| 138 months | 16 | Unemployment, no change | **75.3%, 91.1%** | **74.1%, 90.5%** |
+| 149 months | 17 | Unemployment, no change | **75.8%, 91.5%** | **75.9%, 91.1%** |
 
 - **Bold** is outside the limits in criterion 7. The figure of 93.9% was checked with 30,000 new draws, which gave about 94.5%.
-- The shorter samples are the shortest real ones in use: GDP from 1960, UK prices from 1988 and UK unemployment from 1992, at the first forecast dates.
+- The shorter samples are the shortest real ones behind any forecast of 2005 to 2019, for that number of steps: GDP from 1960, UK prices from 1988 and UK unemployment from 1992.
+- **Corrected on 21 December 2026.** The first version of this table used 180 quarters and 152 months, which are not the shortest samples in use. It was measured again at the true lengths. The worst case is worse than first reported.
 - **So the earliest UK unemployment intervals, a year ahead, are too narrow.** This will be stated beside any result that uses them.
 - The simulated economies are simple. Real ones change, so real coverage may be worse.
 
