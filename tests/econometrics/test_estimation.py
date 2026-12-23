@@ -20,6 +20,7 @@ from macrotelos.econometrics.estimation import (
     estimate,
 )
 from macrotelos.econometrics.search import Box, Floats
+from validation.close import variant
 from validation.judge import FITS, compare
 from validation.planted import plant
 from validation.series import Kind, recipes
@@ -101,7 +102,9 @@ def test_a_library_with_no_answer_does_not_stop_the_search(answer: list[float]) 
 def test_each_part_of_the_check_can_fail_alone() -> None:
     problem = Made([0.0, 0.0])
     surface, best = problem.surface(), np.array([0.53, 0.57])
-    hills = [GRID.hill(best), GRID.hill(np.array([-0.6, -0.6]))]
+    hills = set(GRID.peaks(surface.values))
+    assert len(hills) == 2
+    highest = max(hills, key=lambda node: surface.values[node])
     assert check(problem, surface, best, hills) == []
     assert check(problem, surface, np.array([np.nan, 0.0]), hills) == ["finite"]
     # Off the top by 0.0001, which costs 4e-7. No grid point is higher, so only a climb shows it.
@@ -109,7 +112,7 @@ def test_each_part_of_the_check_can_fail_alone() -> None:
     # A grid point that our own likelihood puts higher, while the library's sees nothing.
     raised = Surface(GRID, surface.values + 1, surface.start)
     assert check(problem, raised, best, hills) == ["grid"]
-    assert check(problem, surface, best, hills[:1]) == ["hills"]
+    assert check(problem, surface, best, {highest}) == ["hills"]
 
 
 def test_the_retry_rescues_a_fit_and_is_recorded(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -185,6 +188,67 @@ def test_a_share_at_its_limit_is_not_enough_for_the_label() -> None:
     assert found.parameters[0] > 0.5
     assert found.at_limit
     assert not found.weakly_identified
+
+
+# Two hills side by side. An early version took a grid peak beside its answer for the same hill.
+
+
+def judged(kind: Kind, x: Floats) -> Estimate:
+    """Fit a series, and require everything that the reference requires."""
+    fitted = FITS[kind](x).fit(len(x) - 1)
+    assert fitted.search is not None
+    assert compare(recipes(kind, len(x), 1, seed=0)[0], x, fitted).faults == ()
+    return fitted.search
+
+
+def test_the_series_that_showed_two_hills_side_by_side() -> None:
+    """Hills at a share of 0 and of 0.0053. The early version stopped 0.00086 short."""
+    found = judged("damped", variant(0, (0, 0))[1])
+    assert found.parameters == pytest.approx([0.976790, 0, 0.98], abs=1e-5)
+
+
+@pytest.mark.parametrize(
+    ("size", "number"),
+    [(0.01, 2), (0.01, 6), (0.01, 59), (0.03, 23), (0.03, 30), (0.03, 59), (0.1, 2), (0.1, 30)],
+)
+def test_series_like_it_with_two_hills_side_by_side(size: float, number: int) -> None:
+    """Small changes to that series. The early version missed the higher hill in every one."""
+    judged("damped", variant(size, (9104, number))[1])
+
+
+@pytest.mark.parametrize(
+    ("kind", "number", "figures"),
+    [("damped", 25, 65), ("damped", 155, 77), ("arma", 89, 253), ("arma", 89, 261)],
+)
+def test_ordinary_series_with_two_hills_side_by_side(kind: Kind, number: int, figures: int) -> None:
+    length = {"damped": 412, "arma": 266}[kind]
+    judged(kind, recipes(kind, length, number + 1, seed=9106)[number].make()[:figures])
+
+
+@pytest.mark.parametrize("apart", [0.16, 0.18, 0.2, 0.25])
+@pytest.mark.parametrize("lower_by", [1e-5, 1e-3, 0.1])
+def test_made_up_hills_side_by_side(apart: float, lower_by: float) -> None:
+    """The library stands on the lower hill. Both are wide enough for the grid to show."""
+    middle = np.array([apart, 0.0])
+
+    def close(x: Floats) -> float:
+        low = 5 - lower_by - 300 * float(x @ x)
+        high = 5 - 300 * float((x - middle) @ (x - middle))
+        return float(np.logaddexp(low, high))
+
+    problem = Made([0.0, 0.0], close)
+    found = estimate(problem, problem.surface())
+    assert found.parameters == pytest.approx(middle, abs=0.005)
+    assert found.log_likelihood >= close(middle)
+
+
+def test_a_top_on_a_limit_with_a_dip_side_by_side() -> None:
+    """Every free climb walks off the limit and stops 0.00012 short. One along the limit does not.
+
+    The first correction, which only climbed from every peak, still missed this one.
+    """
+    found = judged("damped", variant(0.1, (9104, 24))[1])
+    assert found.parameters == pytest.approx([0.965498, 0, 0.98], abs=1e-5)
 
 
 def test_the_same_series_gives_the_same_estimate_to_the_last_digit() -> None:

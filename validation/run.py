@@ -10,6 +10,7 @@ changes. The settings below were fixed before the run, and its seeds were never 
 
 import argparse
 import hashlib
+import itertools
 import json
 import os
 import subprocess
@@ -43,6 +44,7 @@ from macrotelos.forecasting.origins import HORIZONS
 from macrotelos.forecasting.records import Forecast, ForecastStore
 from tests.reproduction.test_forecast_numbers import demo_workspace
 from validation import faults
+from validation.close import natural, varied
 from validation.coverage import Case, compare_ways, one_draw
 from validation.histories import NOW, draw_history, made_and_changed
 from validation.judge import FITS, judge
@@ -69,6 +71,18 @@ CONFIGURATION: dict[str, Any] = {
             {"kind": "damped", "figures": 412, "series": 500},
         ],
         "shortest_for_a_past_date": {"series": 200, "airline": 72, "arma": 40, "damped": 60},
+    },
+    # Added after the first two full runs. See validation/close.py.
+    "close": {
+        "seed": 3801,
+        "series": 200,
+        "airline": 300,
+        "arma": 266,
+        "damped": 412,
+        "every": 5,
+        "most_cases_a_series": 3,
+        "variants": 200,  # of the series on which the fault was found, for each size of noise
+        "noise": [0.01, 0.03, 0.1],
     },
     "planted": {"seed": 3301, "series": 100, "airline": 230, "arma": 176, "damped": 138},
     "units": {
@@ -165,6 +179,44 @@ def fit_work(criterion: str, recipe: Recipe) -> dict[str, Any]:
         "forecast_gap": verdict.forecast_gap,
         "reference_short": verdict.reference_short,
         "faults": verdict.faults,
+    }
+
+
+def close_jobs() -> list[tuple[Any, ...]]:
+    c = CONFIGURATION["close"]
+    made: list[tuple[Any, ...]] = [
+        ("natural", r) for kind in SETTINGS for r in recipes(kind, c[kind], c["series"], c["seed"])
+    ]
+    seeds = itertools.product(range(len(c["noise"])), range(c["variants"]))
+    return [*made, *(("varied", place) for place in seeds)]
+
+
+def close_work(what: str, which: Any) -> dict[str, Any]:
+    c = CONFIGURATION["close"]
+    if what == "natural":
+        first = CONFIGURATION["fits"]["shortest_for_a_past_date"][which.kind]
+        looked, cases = natural(which, first, c["every"], c["most_cases_a_series"])
+        source: dict[str, Any] = {"kind": which.kind, "seed": which.seed}
+    else:
+        size, number = which
+        looked, cases = 1, [varied(c["noise"][size], (c["seed"] + 1 + size, number))]
+        source = {"kind": "damped", "seed": (c["seed"] + 1 + size, number)}
+    return {
+        "what": what,
+        **source,
+        "looked": looked,
+        "cases": [
+            {
+                "figures": one.figures,
+                "second_top_lower_by": one.second_top_lower_by,
+                "converged": one.verdict.converged,
+                "retried": one.verdict.estimate is None or one.verdict.estimate.retried,
+                "short": one.verdict.short,
+                "forecast_gap": one.verdict.forecast_gap,
+                "faults": one.verdict.faults,
+            }
+            for one in cases
+        ],
     }
 
 
@@ -428,6 +480,7 @@ def _passes(command: Sequence[str | Path]) -> bool:
 PARTS: dict[str, Part] = {
     "lags": Part(lag_jobs, lag_work),
     "fits": Part(fit_jobs, fit_work),
+    "close": Part(close_jobs, close_work),
     "planted": Part(planted_jobs, planted_work),
     "units": Part(unit_jobs, unit_work),
     "histories": Part(history_jobs, history_work),

@@ -62,7 +62,8 @@ class Estimated(ABC):
 
     @property
     def version(self) -> str:
-        return "1"
+        """Return 2 for every model that searches. Version 1 could miss a peak beside another."""
+        return "2"
 
     @property
     def frequency(self) -> Frequency:
@@ -212,6 +213,10 @@ class Autoregression(Estimated):
     @property
     def method(self) -> str:
         return "ar_bic"
+
+    @property
+    def version(self) -> str:
+        return "1"
 
     @property
     def choices(self) -> Mapping[str, int | float | str]:

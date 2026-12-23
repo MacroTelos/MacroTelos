@@ -5,7 +5,9 @@ the starting point. The declared procedure is the same for every fit, and uses n
 
 1. The library's own fit, with its default starting values.
 2. A climb from there to the top of that hill.
-3. A climb up every other hill that a grid over all parameter values shows to be nearly as high.
+3. A climb from every peak of a grid over all parameter values that is nearly as high. None is left
+   out for lying close to the answer so far: two hills can be closer together than the grid. From a
+   peak on a limit, one climb also keeps to that limit first. See `refine`.
 4. A check, in four parts. See `check`.
 5. If the check fails, one retry with a different method, and the check again.
 6. If that fails too, the fit has failed. It is never used.
@@ -83,15 +85,6 @@ class Grid:
     def shape(self) -> tuple[int, ...]:
         return tuple(len(axis) for axis in self.axes)
 
-    def hill(self, x: Floats) -> "Hill":
-        """Return the part of the grid around a point: its own cell and one more on every side."""
-        low, high = [], []
-        for axis, value in zip(self.axes, x, strict=False):
-            right = min(int(np.searchsorted(axis, value)), len(axis) - 1)
-            low.append((right if axis[right] == value else max(right - 1, 0)) - 1)
-            high.append(right + 1)
-        return Hill(np.array(low), np.array(high))
-
     def peaks(self, values: Floats) -> list[int]:
         """Return every point at least as high as all its neighbours, and the best on each limit."""
         shaped = values.reshape(self.shape)
@@ -107,17 +100,6 @@ class Grid:
                     on_limit = np.flatnonzero(self.places[:, k] == edge)
                     found.add(int(on_limit[np.argmax(values[on_limit])]))
         return sorted(found, key=lambda node: (-values[node], node))
-
-
-@dataclass(frozen=True)
-class Hill:
-    """A block of the grid that one climb has explored."""
-
-    low: Positions
-    high: Positions
-
-    def holds(self, place: Positions) -> bool:
-        return bool((place >= self.low).all() and (place <= self.high).all())
 
 
 @dataclass(frozen=True)
@@ -180,28 +162,23 @@ class Fits(Protocol):
         ...
 
 
-def check(problem: Problem, surface: Surface, x: Floats, explored: list[Hill]) -> list[str]:
+def check(problem: Problem, surface: Surface, x: Floats, climbed: set[int]) -> list[str]:
     """Look for any sign that `x` is not the best estimate. Returns the names of the failed tests.
 
     - finite: the parameters and the log-likelihood are finite numbers.
     - nearby: climbing from `x` gains at most `TOLERANCE`.
     - grid: no grid point is higher by more than `TOLERANCE`.
-    - hills: every hill worth climbing has been explored.
+    - hills: a climb has started from every grid peak worth climbing. `climbed` holds those tried.
     """
     f = problem.log_likelihood
     height = f(x) if np.isfinite(x).all() else np.nan
     if not np.isfinite(height):
         return ["finite"]
     top = climb(f, x, problem.box)
-    left = [
-        node
-        for node in surface.worth_climbing(height)
-        if not any(hill.holds(surface.grid.places[node]) for hill in explored)
-    ]
     tests = {
         "nearby": top is not None and top[1] - height <= TOLERANCE,
         "grid": not (surface.values > height + TOLERANCE).any(),
-        "hills": not left,
+        "hills": climbed.issuperset(surface.worth_climbing(height)),
     }
     return [name for name, passed in tests.items() if not passed]
 
@@ -234,21 +211,17 @@ def estimate(problem: Problem, surface: Surface) -> Estimate:
     if not np.isfinite(first):
         first, begin = -np.inf, surface.start(int(np.argmax(surface.values)))
     x, height = climb(f, begin, box) or (begin, -np.inf)
-    explored = [surface.grid.hill(x)]
+    climbed = set()
     for node in surface.worth_climbing(height):
-        place = surface.grid.places[node]
-        if any(hill.holds(place) for hill in explored):
-            continue
-        top = climb(f, surface.start(node), box)
+        top = refine(f, surface.start(node), box)
         if top is not None:
-            explored += [Hill(place, place), surface.grid.hill(top[0])]
+            climbed.add(node)
             if top[1] > height + TOLERANCE:
                 x, height = top
-    retried = bool(check(problem, surface, x, explored))
+    retried = bool(check(problem, surface, x, climbed))
     if retried:
         x = _retry(f, x, box)
-        explored.append(surface.grid.hill(x))
-        if check(problem, surface, x, explored):
+        if check(problem, surface, x, climbed):
             raise NotConvergedError
         height = f(x)
     return Estimate(
@@ -259,6 +232,24 @@ def estimate(problem: Problem, surface: Surface) -> Estimate:
         library_shortfall=max(height - first, 0.0),
         retried=retried,
     )
+
+
+def refine(f: Function, start: Floats, box: Box) -> tuple[Floats, float] | None:
+    """Climb from one peak of the grid, and return the highest top reached.
+
+    The best answer can lie on a limit with a slight dip beside it. A free climb from another point
+    of that limit may walk off it, and never see that answer. So for each limit that `start` is on,
+    climb along the limit first, and then freely from there.
+    """
+    starts = [start]
+    for i in np.flatnonzero((start == box.lower) | (start == box.upper)):
+        lower, upper = box.lower.copy(), box.upper.copy()
+        lower[i] = upper[i] = start[i]
+        along = climb(f, start, Box(lower, upper))
+        if along is not None:
+            starts.append(along[0])
+    tops = [top for s in starts if (top := climb(f, s, box)) is not None]
+    return max(tops, key=lambda top: top[1], default=None)
 
 
 def _retry(f: Function, x: Floats, box: Box) -> Floats:

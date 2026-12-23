@@ -162,10 +162,10 @@ def test_every_retry_is_counted(monkeypatch: pytest.MonkeyPatch) -> None:
     start, last = first_error_position("level"), len(sample) - 1
     real, calls = estimation.check, {"fits": 0, "again": 0}
 
-    def fussy(problem: Problem, surface: Surface, x: Floats, explored: object) -> list[str]:
+    def fussy(problem: Problem, surface: Surface, x: Floats, climbed: object) -> list[str]:
         if calls["again"]:
             calls["again"] = 0
-            return real(problem, surface, x, explored)  # type: ignore[arg-type]
+            return real(problem, surface, x, climbed)  # type: ignore[arg-type]
         calls["fits"] += 1
         calls["again"] = int(calls["fits"] % 5 == 0)
         return ["nearby"] * calls["again"]

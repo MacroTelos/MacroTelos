@@ -226,6 +226,32 @@ FAULTS = (
         ),
         ("tests/unit/test_failures.py", "-k", "record_equals or accounted_for"),
     ),
+    Fault(
+        15,
+        "A grid peak beside the answer so far is taken for the same hill, and not climbed",
+        (
+            (
+                ECONOMETRICS + "estimation.py",
+                "        top = refine(f, surface.start(node), box)\n",
+                "        near = np.abs(surface.start(node) - x) < 0.1\n"
+                "        place = surface.start(node)\n"
+                "        top = (x, height) if near.all() else refine(f, place, box)\n",
+            ),
+        ),
+        ("tests/econometrics/test_estimation.py", "-k", "side_by_side"),
+    ),
+    Fault(
+        16,
+        "A peak on a limit is climbed freely, and never along the limit",
+        (
+            (
+                ECONOMETRICS + "estimation.py",
+                "            starts.append(along[0])\n",
+                "            pass\n",
+            ),
+        ),
+        ("tests/econometrics/test_estimation.py", "-k", "side_by_side"),
+    ),
 )
 
 

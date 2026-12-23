@@ -134,10 +134,13 @@ def failures(run: Run) -> Verdict:
     done = [r for r in run["fits"] if r["converged"]]
     wrong = sum(bool(r["faults"]) for r in done)
     failed = len(run["fits"]) - len(done)
+    close = [c for r in run["close"] for c in r["cases"] if c["converged"]]
+    wrong_close = sum(bool(c["faults"]) for c in close)
     return Verdict(
-        worst <= 0.01 and wrong == 0,
+        worst <= 0.01 and wrong + wrong_close == 0,
         f"(a) {failed} of {len(run['fits']):,} fits failed. The worst group: {worst:.1%}. "
-        f"(b) {wrong} of {len(done):,} converged fits break a requirement",
+        f"(b) {wrong} of {len(done):,} converged fits break a requirement, and {wrong_close} of "
+        f"{len(close):,} with two hills side by side",
     )
 
 
@@ -180,7 +183,7 @@ def coverage(run: Run) -> Verdict:
 def planted_faults(run: Run) -> Verdict:
     found = run["faults"][0]["faults"]
     caught = sum(f["caught"] for f in found)
-    return Verdict(caught == len(found) == 14, f"{caught} of {len(found)} caught")
+    return Verdict(caught == len(found) >= 14, f"{caught} of {len(found)} caught")
 
 
 def totals(counts: Row) -> Counter[str]:
@@ -347,6 +350,39 @@ def fits_section(run: Run) -> str:
     )
 
 
+def close_section(run: Run) -> str:
+    groups = [
+        ("natural", kind, f"{name}, past dates of ordinary series") for kind, name in NAMES.items()
+    ]
+    groups.append(("varied", "damped", "Damped trend, small changes to the series that was found"))
+    rows = []
+    for what, kind, name in groups:
+        found = [r for r in run["close"] if (r["what"], r["kind"]) == (what, kind)]
+        cases = [c for r in found for c in r["cases"]]
+        done = [c for c in cases if c["converged"]]
+        rows.append(
+            [name, len(found), f"{sum(r['looked'] for r in found):,}", len(cases)]
+            + [sum(c["second_top_lower_by"] > 0 for c in cases), len(cases) - len(done)]
+            + [sum(c["retried"] for c in done), sum(bool(c["faults"]) for c in done)]
+            + [small(max(c[k] for c in done)) if done else "–" for k in ("short", "forecast_gap")]
+        )
+    head = ["Source", "Series", "Samples looked at", "Judged", "With two close tops", "Failed"]
+    head += ["Retried", "Break a requirement", "R1", "R4"]
+    return """**This part was added after results were seen.** The second full run met criteria 8
+and 17. But a comparison outside the approved tests, made to check the coverage shortcut, found a
+damped-trend fit that was 0.00086 of log-likelihood short, and nothing had refused it. The
+procedure left out any grid peak beside its answer so far, and took it for the same hill. There it
+was a second hill, and the higher one.
+
+The procedure now climbs from every peak within 2 points of the best, and also along a limit from
+any peak that lies on one. The project owner approved the correction. No limit changed.
+
+So this part looks for samples where two tops lie close together, and gives each one to the
+independent reference. A requirement broken here also fails criterion 8(b).
+
+""" + table(head, rows)
+
+
 def hard_cases(run: Run) -> str:
     """List every fit that failed, was retried, broke a requirement or had an odd reference."""
     lines = []
@@ -471,6 +507,7 @@ from this run.** They were approved before the models were built.
         ),
         "## Fits against the reference (criteria 5 and 8)\n\n" + fits_section(run),
         "### Every fit with something to note\n\n" + hard_cases(run),
+        "## Two hills side by side\n\n" + close_section(run),
         "## Planted silent failures (criterion 17)\n\n" + planted_section(run),
         "## Interval coverage (criterion 11)\n\n" + coverage_section(run),
         "## Planted faults in the code (criterion 12)\n\n"

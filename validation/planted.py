@@ -124,13 +124,26 @@ def plant(recipe: Recipe) -> list[Trial]:
     trials = [Trial(recipe, "nothing planted", 0.0, refused, 0.0)]
     for name, answer in wrong:
         point = problem.box.clip(answer)
-        # The check is told only about the hill that this estimate stands on.
-        failed = check(problem, surface, point, [surface.grid.hill(point)])
+        failed = check(problem, surface, point, _beside(surface, point))
         lost = best.log_likelihood - problem.log_likelihood(point)
         after = estimate(_Told(problem, point), surface)
         still = best.log_likelihood - after.log_likelihood
         trials.append(Trial(recipe, name, lost, tuple(failed), still))
     return trials
+
+
+def _beside(surface: Surface, x: Floats) -> set[int]:
+    """Return the grid points around `x`: the corners of its own cell, and one more on every side.
+
+    The check is told that these were climbed, and nothing else. If it were told of none, it would
+    refuse every estimate, and catching the planted ones would show nothing.
+    """
+    near = np.full(len(surface.values), fill_value=True)
+    for k, (axis, value) in enumerate(zip(surface.grid.axes, x, strict=False)):
+        right = min(int(np.searchsorted(axis, value)), len(axis) - 1)
+        left = right if axis[right] == value else max(right - 1, 0)
+        near &= (surface.grid.places[:, k] >= left - 1) & (surface.grid.places[:, k] <= right + 1)
+    return set(np.flatnonzero(near).tolist())
 
 
 def _lower_hills(problem: Problem, surface: Surface, height: float) -> list[Floats]:
