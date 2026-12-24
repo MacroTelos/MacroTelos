@@ -1,6 +1,6 @@
 # Development roadmap
 
-The data engine exists, and so does the first part of phase 2. Everything else is a plan and may change.
+The data engine exists, and so do the first two parts of phase 2. Everything else is a plan and may change.
 
 | Phase | Result | Release | State |
 |---|---|---|---|
@@ -20,7 +20,7 @@ Phases 1 to 5 answer the main research question. Phases 6 to 8 are extensions, a
 | Step | Result | State |
 |---|---|---|
 | A | **Foundations:** forecast dates, benchmarks with intervals, outcome definitions, stored forecasts | Built. All 12 criteria met |
-| B | **Standard models:** autoregression, ARMA, seasonal ARIMA and damped-trend smoothing | Planned |
+| B | **Standard models:** autoregression, ARMA, seasonal ARIMA and damped-trend smoothing | Built. Not complete: one criterion is not met, and one waits for GitHub's checks. See [VALIDATION.md](VALIDATION.md), section 6 |
 | C | **Scoring:** published experiment files, accuracy, interval coverage and significance tests. Also the same models on today's revised data, to measure how much that misstates accuracy | Planned |
 | D | **Structural breaks and event periods** | Planned |
 | E | **Models with several series,** only where they can be justified | Planned |
@@ -30,7 +30,7 @@ Each step is reviewed before the next one starts.
 
 ## Rules
 
-- A phase starts only when the one before it meets **all** its acceptance criteria. Those for phase 1, and for step A of phase 2, are in [VALIDATION.md](VALIDATION.md).
+- A phase starts only when the one before it meets **all** its acceptance criteria. Those for phase 1, and for steps A and B of phase 2, are in [VALIDATION.md](VALIDATION.md).
 - Criteria test whether the work is *correct*, never whether a model performs well.
 - Simple models come before complex ones.
 - Experiment settings are published before results are seen. Poor results are published too.

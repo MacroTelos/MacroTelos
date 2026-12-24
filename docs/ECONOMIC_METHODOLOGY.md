@@ -1,22 +1,23 @@
 # Economic methodology
 
-> **No backtest has been scored, so there are no accuracy results.** The foundations are built: forecast dates, the benchmark models, their intervals, outcome definitions and stored forecasts. Everything else here is planned, and is marked as such.
+> **No backtest has been scored, so there are no accuracy results.** What is built: forecast dates, the benchmark models, four standard statistical models, intervals, outcome definitions and stored forecasts. Everything else here is planned, and is marked as such.
 
 | Part | State |
 |---|---|
 | Forecast dates, horizons and steps (section 2) | **Built** |
 | Benchmark models and their intervals (sections 3 and 7) | **Built** |
+| Four single-series statistical models, and how they are estimated (section 3) | **Built.** Tested on artificial data only |
 | Units, start of history and months never collected (section 4) | **Built** |
 | Outcome definitions, and a count of what can be scored (section 5) | **Built** |
 | Stored forecasts (section 5) | **Built,** on the user's own computer. Not published, so never counted as made in advance |
-| Other statistical models (section 3) | Planned |
+| Models with several series (section 3) | Planned |
 | Revised-data backtest (section 5) | Planned |
 | Accuracy, significance tests and coverage reports (sections 6 and 7) | Planned |
 | Experiment files (section 12) | Planned |
 | Forecasts published in advance (section 5) | Planned, phase 3 |
 | Machine learning, policy rules and country comparison | Later phases |
 
-Literature marked **[S]** was confirmed only through search extracts or abstracts, on 20 December 2026. Literature marked **[K]** comes from background knowledge and must be checked against the paper before we implement from it. **[L]** marks our own live checks.
+Literature marked **[P]** was checked on 21 December 2026 against the publisher's own record. What it is cited for was read in its abstract, contents page or description. Literature marked **[S]** was confirmed only through search extracts or abstracts, on 20 December 2026. Literature marked **[K]** comes from background knowledge and must be checked against the paper before we implement from it. **[L]** marks our own live checks.
 
 **Research question:** how accurately can statistical and machine learning models forecast macroeconomic indicators using only the information available at the time of prediction?
 
@@ -88,14 +89,62 @@ The main benchmark was chosen by argument, before any accuracy was measured, so 
 - Repeating last year's monthly price changes gives no change in the 12-month rate. So does using average inflation over the past year, the benchmark of Atkeson and Ohanian [S].
 - A historical mean or a trend for unemployment. The rate is persistent and bounded, and does not return to a fixed average quickly [K].
 
-### Single-series models (planned next)
+### Single-series models (built)
 
-| Model | Applies to | Economic reason | Known weakness |
-|---|---|---|---|
-| Autoregression, lags chosen by BIC | All | Captures momentum with few parameters | Poor with structural breaks |
-| ARMA(1,1) | GDP growth | Allows a shock to fade gradually | Two parameters that can cancel out |
-| Seasonal ARIMA (0,1,1)(0,1,1)12 | Prices | Separates lasting from temporary inflation, with seasonality | Adapts slowly to sudden change |
-| Exponential smoothing with a damped trend | Unemployment | Follows a trend without extending it for ever | Late at turning points |
+| Model | Name in the program | Applies to | Economic reason | Known weakness |
+|---|---|---|---|---|
+| Autoregression, lags chosen by BIC | `ar_bic` | All | Captures momentum with few parameters | Poor with structural breaks |
+| ARMA(1,1) | `arma_11` | GDP growth | Allows a shock to fade gradually | Two parameters that can cancel out |
+| Seasonal ARIMA (0,1,1)(0,1,1)12, the "airline" model | `airline` | Prices | Separates lasting from temporary inflation, with seasonality | Adapts slowly to sudden change |
+| Exponential smoothing with a damped trend | `damped_trend` | Unemployment | Follows a trend without extending it for ever | Late at turning points |
+
+**They have not been scored on real data.** Nothing here says that any of them forecasts well, or better than a benchmark.
+
+**Exact form.** All of it happens inside one edition. *g* is quarterly GDP growth and *p* the price index, both as 100 × log. *m* is the monthly change in *p*, *u* the unemployment rate and *ε* the shock.
+
+| Model | Equation | Limits |
+|---|---|---|
+| Autoregression | *x*ₜ = *c* + φ₁*x*ₜ₋₁ + … + φₖ*x*ₜ₋ₖ + *ε*ₜ, where *x* is *g*, *m* or *u* | *k* from 0 to 4 for GDP, and 0 to 13 for monthly targets |
+| ARMA(1,1) | *g*ₜ − μ = φ(*g*ₜ₋₁ − μ) + *ε*ₜ + θ*ε*ₜ₋₁ | \|φ\| ≤ 0.99, \|θ\| ≤ 1 |
+| Airline | (1 − B)(1 − B¹²)*p*ₜ = (1 + θB)(1 + ΘB¹²)*ε*ₜ, where B means "one month earlier" | \|θ\| ≤ 1, \|Θ\| ≤ 1 |
+| Damped trend | Level ℓₜ = α*u*ₜ + (1 − α)(ℓₜ₋₁ + ϕ*b*ₜ₋₁). Trend *b*ₜ = β(ℓₜ − ℓₜ₋₁) + (1 − β)ϕ*b*ₜ₋₁ | 0 ≤ β ≤ α ≤ 1, ϕ from 0.80 to 0.98 |
+
+- **Autoregression** uses least squares. The number of lags is the one with the lowest BIC (Schwarz, 1978 [P]), compared over the same periods.
+- **The other three** use maximum likelihood with normal shocks. The airline model is in Box, Jenkins, Reinsel and Ljung (2015), section 9.2 [P]. The damped trend follows Gardner and McKenzie (1985) [P], in the additive form of Hyndman and Athanasopoulos (2021), section 8.2 [P].
+- **Prices.** The autoregression forecasts monthly changes, which are then added up over 12 months. The airline model forecasts the price level, and takes the 12-month change from that.
+- **Every limit is fixed.** It was chosen before any result, is recorded with each forecast, and is never tuned.
+
+**Estimated again at every date.** To find its past errors, a model must forecast from every earlier date in the edition. At each one it chooses its lags and estimates its parameters again, from the figures up to that date only. Nothing carries over from a later date, or from another edition. The program can also estimate every 3 or 12 periods. That option is tested on artificial data, but no stored real forecast uses it.
+
+**A silent failure is worse than a loud one.** An optimiser can stop early, or on a lower hill, and give no warning. In our tests on artificial data the library did so often. So its answer is only a starting point:
+
+1. Fit with `statsmodels`, for at most 500 steps.
+2. Climb from there to the top of that hill.
+3. Climb from **every** peak within 2 points of the best log-likelihood, on a grid that covers every allowed value. None is left out for lying close to the answer so far. From a peak on a limit, also climb along that limit, because a slight dip can hide the best answer from a free climb.
+4. **Check.** All four must hold: every number is finite; nothing nearby is better by more than 1e-7; no grid point is better by more than 1e-7; and no such peak is left without a climb.
+5. If the check fails, search once more with another method (Nelder–Mead, at most 2,000 steps), and check again.
+6. If that fails too, the fit has **failed**, and is never used.
+
+There is no randomness, so the same figures always give the same answer.
+
+**A remaining limit: this search does not guarantee the best possible estimate.** The grid has gaps. A hill too narrow to show as a peak on it, and not reached by any climb, would be missed, and nothing would warn of it. **Such hills exist.** At 1 of about 37,000 artificial past dates, the best ARMA hill did not show on the grid. The program still found it, but only because it also starts from the library's answer. If both had missed it, a worse estimate would have been accepted. Comparing with a separate search on thousands of artificial series is the evidence that this is rare. It is not proof that it cannot happen. An earlier version of step 3 did miss a hill. [VALIDATION.md](VALIDATION.md), section 6, says how that was found and put right.
+
+**What a failed fit does.**
+
+| Where it fails | What happens |
+|---|---|
+| On the forecast date itself | **No forecast is made.** The reason is stored in its place |
+| On an earlier date, needed only for the interval | The parameters from the latest fit that worked are used, with the figures up to that date. **The exact dates are stored with the forecast** |
+| On an earlier date, before any fit has worked | That date gives no past error. It is listed too. If fewer than 40 errors are left, no forecast is made |
+
+The second row is a compromise. Leaving those dates out could make an interval look better than the method deserves, because fits tend to fail when the figures are unusual. Using slightly older parameters is what a forecaster would have done that day. It means that some past errors come from parameters that were not re-estimated, so the stored forecast says how many and which. Tests plant failures at known dates and compare the stored lists with them exactly.
+
+**Two labels are not failures.** They are stored with the forecast:
+
+| Label | Meaning |
+|---|---|
+| At a limit | The best value lies on the edge of the allowed range. This is common for θ near ±1, when growth is close to pure noise |
+| Weakly identified | The figures cannot tell nearby values apart. The parameter means little by itself, but the forecasts are nearly the same. This includes a damped trend with alpha at zero: the level and trend are never updated, so beta has no role |
 
 ### Models with several series (planned, each only if it can be justified)
 
@@ -142,8 +191,8 @@ Rules, fixed now:
 | Series | What is forecast and scored | What models work on |
 |---|---|---|
 | Real GDP | Quarterly change, 100 × log, seasonally adjusted | The same |
-| Prices | 12-month change, 100 × log, unadjusted | Monthly changes, then added up over 12 months |
-| Unemployment | The published rate | The rate or its monthly change |
+| Prices | 12-month change, 100 × log, unadjusted | Monthly changes, then added up over 12 months. The airline model uses the log price level |
+| Unemployment | The published rate | The same |
 
 - **100 × log is close to a percentage, not equal to it.** A rise of 2% is 1.98, and one of 10% is 9.53.
 - Forecasts and outcomes pass through the same function, so they cannot be in different units.
@@ -197,7 +246,7 @@ For each forecast date `t`:
 5. Store the forecast with its edition, data hash, settings and code hash. Stored forecasts can be added, but not changed.
 6. Only then may a separate step, which models cannot import, look up the outcome.
 
-Steps 1 to 5, and the outcome lookup in step 6, are built. Scoring is not.
+Steps 1 to 5, and the outcome lookup in step 6, are built. Scoring is not. Residual checks (Ljung–Box [P]) and each model's own forecast variance are built and tested on artificial data. They are not run on real data until an experiment file is committed, because they hint at accuracy.
 
 **Window.** Expanding from 1960. A 15-year rolling window is the planned sensitivity check.
 
@@ -247,8 +296,8 @@ Nothing in this section is built. No forecast has been scored.
 
 | Question | Rule |
 |---|---|
-| Were these forecasts closer? | Diebold–Mariano with the Harvey–Leybourne–Newbold small-sample correction [K]. **Only this test can support "more accurate"** |
-| Do extra variables carry information? | Clark–West, for nested models [S]. It can be significant even when the larger model's errors were bigger, so it supports "predictive content" only |
+| Were these forecasts closer? | Diebold–Mariano (1995) [P] with the small-sample correction of Harvey, Leybourne and Newbold (1997) [S]. **Only this test can support "more accurate"** |
+| Do extra variables carry information? | Clark–West (2007), for nested models [P]. It can be significant even when the larger model's errors were bigger, so it supports "predictive content" only |
 | How is the variance estimated? | Autocovariances up to the steps ahead minus one, equally weighted. If the result is not positive, declining (Bartlett) weights, and we say so |
 | Which tests belong together? | One small family, declared in the experiment file, at the main horizon and in the main period. Holm correction applies within it |
 | One-sided or two-sided? | Declared in the experiment file. Real-time against revised data is two-sided, because either may have smaller errors |
@@ -298,9 +347,11 @@ The main GDP sample has 60 quarters. A model that is truly 10% better would be d
 
 - Show 50%, 80% and 95% intervals. Never a bare number.
 - **How an interval is built.** Within the edition known at the time, the model forecasts again from every earlier date. The spread of those errors sets the width. At least 40 are needed, and the fewest in practice is 63 [L].
+- **The same method for every model,** benchmarks included, so that their intervals can be compared. A model that estimates also makes its past errors by estimating again at each date (section 3).
 - **Shape.** A Student-t distribution, which allows for larger surprises than a normal one. The errors decide how much larger. Errors are measured from zero, so a method that is always too high gets a wider interval.
 - **What it reflects:** shocks, and uncertainty about the model's parameters. **What it leaves out:** later revisions, and the choice of model. GDP intervals will therefore probably be too narrow.
 - **Short samples make long-range intervals too narrow.** On artificial data where the truth is known, an 80% interval held 76% of outcomes for the UK unemployment case, with 152 months of data and 16 steps ahead. With 500 months it held 79%. The table is in [VALIDATION.md](VALIDATION.md), section 5.
+- **The same holds for the models that estimate.** Their coverage is in [VALIDATION.md](VALIDATION.md), section 6.
 - **Planned:** if the 80% interval historically contained the outcome 60% of the time, that figure will appear next to the forecast.
 - Coverage is itself uncertain. With 60 forecasts, a perfect 80% interval would still show anything from about 70% to 90%.
 
@@ -395,15 +446,15 @@ A review on 20 December 2026 found 12 problems in the first version of this desi
 | 1 | The main sample was defined by when a forecast was made, which let in pandemic outcomes | Defined by the period it is about. **Built** |
 | 2 | Intervals relied on past real-time errors, and few exist at first | Errors are found within each edition. **Built** |
 | 3 | Two inflation benchmarks were the same model | One replaced by the base effect. **Built** |
-| 4 | Models were applied to 12-month rates, whose months overlap | Model monthly changes, then add them up. Planned |
-| 5 | Models mixing quarterly and monthly data had no stated frequency | Each model will state its target, frequency and horizons. Planned |
+| 4 | Models were applied to 12-month rates, whose months overlap | Model monthly changes, then add them up. **Built** |
+| 5 | Models mixing quarterly and monthly data had no stated frequency | Each model states its target, frequency and horizons. **Built** for single-series models |
 | 6 | Counting from the last published figure scored some outcomes twice, and called past months forecasts | Horizons count from the forecast date. **Built** |
 | 7 | The variance method and the family of tests were not stated | Both are fixed in section 6. Planned |
 | 8 | Tests on 2020–21 were not ruled out | Ruled out. Planned |
 | 9 | Clark–West was treated as a test of accuracy | It supports "predictive content" only. Planned |
 | 10 | No rule for a month that was never collected | Stated in section 4. **Built** |
 | 11 | Short-range inflation forecasts looked skilful because most months were known | The main benchmark knows the same months. **Built** |
-| 12 | Experiment files left out settings that change results | Every setting is required. Planned |
+| 12 | Experiment files left out settings that change results | Every setting is required. Each stored forecast already holds its model's settings. The files are planned |
 
 Statements marked **[K]** have not been checked against a source. Those that define a test or a model must be checked before they are used.
 
@@ -416,7 +467,7 @@ Statements marked **[K]** have not been checked against a source. Those that def
 - Stock and Watson (2007), [Why Has U.S. Inflation Become Harder to Forecast?](https://www.nber.org/papers/w12324)
 - Faust and Wright (2013), [Forecasting Inflation](https://ideas.repec.org/h/eee/ecofch/2-2.html). Survey forecasts beat models, often by a wide margin [S], so surveys are a priority benchmark once their terms are confirmed
 - Clark and McCracken (2009), [Tests of Equal Predictive Ability with Real-Time Data](https://ideas.repec.org/r/fip/fedlwp/2008-029.html)
-- Clark and West (2007), described in [this later study](https://www.cambridge.org/core/services/aop-cambridge-core/content/view/0B4D706CDA6D4A2C883C3BDF397DCB18/S0266466623000154a.pdf/novel_approach_to_predictive_accuracy_testing_in_nested_environments.pdf)
+- Clark and West (2007), Approximately normal tests for equal predictive accuracy in nested models, *Journal of Econometrics* 138(1). [doi:10.1016/j.jeconom.2006.05.023](https://doi.org/10.1016/j.jeconom.2006.05.023) [P]
 - Lenza and Primiceri (2022), [How to Estimate a VAR after March 2020](https://www.nber.org/papers/w27771)
 - Medeiros, Vasconcelos, Veiga and Zilberman (2021), [Forecasting Inflation in a Data-Rich Environment](https://ideas.repec.org/a/taf/jnlbes/v39y2021i1p98-119.html). The Canadian and 2020–22 findings come from a summary of Naghi et al. (2024) and must be read in the original before phase 5
 - Bańbura and Modugno (2014), [factor models with missing data](https://ideas.repec.org/a/wly/japmet/v29y2014i1p133-160.html)
@@ -428,3 +479,17 @@ Statements marked **[K]** have not been checked against a source. Those that def
 - Yield curve: [St. Louis Fed (2023)](https://www.stlouisfed.org/on-the-economy/2023/sep/what-probability-recession-message-yield-spreads), [BMO](https://economics.bmo.com/publications/detail/9f5fe6ee-3de5-42b5-bf27-f67d7f591ebe/)
 - Lopez-Lira, Tang and Zhu, [The Memorization Problem](https://arxiv.org/abs/2504.14765v2)
 - Sarkar and Vafa, [Lookahead Bias in Pretrained Language Models](https://icml.cc/virtual/2025/48685)
+
+**For the single-series models, and the test of accuracy** [P, except where marked]:
+
+- Box, Jenkins, Reinsel and Ljung (2015), *Time Series Analysis: Forecasting and Control*, 5th edition, Wiley
+- Diebold and Mariano (1995), Comparing predictive accuracy, *Journal of Business & Economic Statistics* 13(3). [doi:10.1080/07350015.1995.10524599](https://doi.org/10.1080/07350015.1995.10524599)
+- Durbin and Koopman (2012), *Time Series Analysis by State Space Methods*, 2nd edition, Oxford University Press
+- Gardner and McKenzie (1985), Forecasting trends in time series, *Management Science* 31(10). [doi:10.1287/mnsc.31.10.1237](https://doi.org/10.1287/mnsc.31.10.1237)
+- Hamilton (1994), *Time Series Analysis*, Princeton University Press
+- Harvey, Leybourne and Newbold (1997), Testing the equality of prediction mean squared errors, *International Journal of Forecasting* 13(2). [doi:10.1016/S0169-2070(96)00719-4](https://doi.org/10.1016/S0169-2070(96)00719-4) [S for the correction itself]
+- Hyndman and Athanasopoulos (2021), [Forecasting: Principles and Practice](https://otexts.com/fpp3/), 3rd edition, OTexts
+- Hyndman, Koehler, Snyder and Grose (2002), A state space framework for automatic forecasting using exponential smoothing methods, *International Journal of Forecasting* 18(3). [doi:10.1016/S0169-2070(01)00110-8](https://doi.org/10.1016/S0169-2070(01)00110-8)
+- Ljung and Box (1978), On a measure of lack of fit in time series models, *Biometrika* 65(2). [doi:10.1093/biomet/65.2.297](https://doi.org/10.1093/biomet/65.2.297)
+- Schwarz (1978), Estimating the dimension of a model, *Annals of Statistics* 6(2). [doi:10.1214/aos/1176344136](https://doi.org/10.1214/aos/1176344136)
+- Seabold and Perktold (2010), Statsmodels: econometric and statistical modeling with Python. [doi:10.25080/Majora-92bf1922-011](https://doi.org/10.25080/Majora-92bf1922-011)

@@ -4,7 +4,7 @@
 
 MacroTelos is an open-source macroeconomic intelligence engine for historical economic data, econometric research and predictive modelling. It is an independent research project that sets out to answer the question above carefully and in the open.
 
-> **Status: early development.** The data engine works. The program can also make and store forecasts with simple benchmark models. It **cannot score them yet**, so there are no accuracy results. Other models and machine learning are planned and **not built**.
+> **Status: early development.** The data engine works. The program can also make and store forecasts, with simple benchmarks and four standard statistical models. It **cannot score them yet**, so there are no accuracy results, and nobody can say which model is better. Machine learning is planned and **not built**.
 
 ## What works today, and what is planned
 
@@ -15,8 +15,8 @@ MacroTelos is an open-source macroeconomic intelligence engine for historical ec
 | 14 validation rules, and comparison with national sources | **Works now** |
 | Revision statistics, charts and a data quality report | **Works now** |
 | Simple benchmark forecasts for any past month since 2004, with 50%, 80% and 95% intervals, kept in a store that the program only adds to | **Works now**, in the current code but not in release 0.1.0 |
-| Scoring those forecasts, with significance tests | Planned next |
-| Standard statistical models | Planned |
+| Four standard statistical models: autoregression, ARMA, seasonal ARIMA and damped-trend smoothing. Estimates that need a search are checked, and refused if a better one is found. That does not prove an estimate is the best possible | **Works now**, in the current code but not in release 0.1.0. Tested on artificial data |
+| Scoring all of these forecasts, with significance tests | Planned next |
 | Forecasts published before the outcome is known | Planned |
 | Interactive dashboard | Planned |
 | Machine learning models | Planned, after the simple models |
@@ -94,8 +94,10 @@ Targets are `GBR.gdp`, `USA.gdp`, `USA.cpi`, `GBR.unemployment`, `USA.unemployme
 This makes every benchmark forecast for one date, using only what was known then, and stores it:
 
 ```bash
-uv run macrotelos forecast make --from 2019-06 --to 2019-06
+uv run macrotelos forecast make --from 2019-06 --to 2019-06 --benchmarks-only
 ```
+
+Leave out `--benchmarks-only` to include the four statistical models. That takes a few minutes for each date, because each model estimates again at every earlier month. For many dates, add `--workers 8` to use 8 processes.
 
 ```bash
 uv run macrotelos forecast show GBR.gdp --made 2019-06
@@ -189,7 +191,7 @@ The comparison with the US Bureau of Economic Analysis, and the one of past UK e
 ## What is planned
 
 1. **Score the simple rules,** such as "no change from last month", under settings published first.
-2. **Compare standard statistical models with them,** on the same dates.
+2. **Compare the four statistical models with them,** on the same dates.
 3. **Show uncertainty,** and check whether the stated uncertainty was honest.
 4. **Publish forecasts in advance,** then score all of them, good or bad.
 5. **Add machine learning models** only then, scored in exactly the same way as the simple ones.
@@ -221,9 +223,10 @@ The evidence is in [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) and [docs/ECONOM
 | Document | Read it for |
 |---|---|
 | [Validation](docs/VALIDATION.md) | How the data and the forecasting code are checked, with the evidence and its limits |
+| [Validation report](validation/REPORT.md) | The full test run of the statistical models on artificial data, with every setting and seed |
 | [Data quality report](docs/DATA_QUALITY.md) | Every warning raised on the real data |
 | [Data sources](docs/DATA_SOURCES.md) | Where the data comes from, its problems and its terms |
-| [Economic methodology](docs/ECONOMIC_METHODOLOGY.md) | How forecasts are made, the planned models and tests, and 12 corrections made to the design |
+| [Economic methodology](docs/ECONOMIC_METHODOLOGY.md) | How forecasts are made, the models and how they are estimated, the planned tests, and 12 corrections made to the design |
 | [Architecture](docs/ARCHITECTURE.md) | How the software is organised, and what is missing |
 | [Roadmap](docs/DEVELOPMENT_ROADMAP.md) | What comes next |
 | [Related work](docs/RELATED_WORK.md) | What already exists |
