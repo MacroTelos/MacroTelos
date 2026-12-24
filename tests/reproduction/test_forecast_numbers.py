@@ -1,4 +1,4 @@
-"""The same inputs must give the same forecasts on every computer.
+"""The same inputs must give the same benchmark forecasts on every computer.
 
 The expected file was written on an Apple-chip Mac from synthetic data. The automated checks compare
 it on Linux, an Apple-chip Mac and an Intel Mac, and print the largest difference on each:
@@ -25,6 +25,7 @@ from macrotelos.data.demo import load_demo, open_demo
 from macrotelos.data.licence import LicenceBook
 from macrotelos.data.pipeline import Workspace
 from macrotelos.data.synthetic import SyntheticWorld
+from macrotelos.forecasting.benchmarks import BENCHMARKS
 from macrotelos.forecasting.engine import make_forecasts
 from tests.conftest import NOW, ROOT
 
@@ -47,7 +48,11 @@ TOLERANCE = 5e-7
 
 
 def produce(space: Workspace) -> pd.DataFrame:
-    made = [f for day in DAYS for f in make_forecasts(space.known_at(day), space.catalogue, NOW)]
+    made = [
+        forecast
+        for day in DAYS
+        for forecast in make_forecasts(space.known_at(day), space.catalogue, NOW, BENCHMARKS)
+    ]
     table = pd.DataFrame([{c: getattr(f, c) for c in KEY + EXACT + NUMBERS} for f in made])
     return table.astype({"origin": str}).sort_values(KEY, ignore_index=True)
 

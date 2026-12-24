@@ -16,7 +16,10 @@ jobs:
         # macos-latest is an Apple-chip Mac. macos-26-intel is an Intel one.
         os: [ubuntu-latest, macos-latest, macos-26-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # The Intel Mac needed 29 minutes before the models that estimate were added.
+    timeout-minutes: 60
+    env:
+      OPENBLAS_NUM_THREADS: "1" # the tests already use every core
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,9 +30,11 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy
       - run: uv run lint-imports
-      - run: uv run pytest --cov --cov-fail-under=90
-      - name: Forecast numbers on this computer, against the reference file
-        run: uv run python -m tests.reproduction.test_forecast_numbers
+      - run: uv run pytest -n auto --dist worksteal --cov --cov-fail-under=90
+      - name: Forecast numbers on this computer, against the reference files
+        run: |
+          uv run python -m tests.reproduction.test_forecast_numbers
+          uv run python -m tests.reproduction.test_estimated_numbers
       - name: Known security problems in dependencies
         run: |
           uv export --quiet --no-emit-project --output-file requirements.txt
@@ -38,5 +43,6 @@ jobs:
         run: |
           uv run macrotelos data demo
           uv run macrotelos data rebuild --demo
-          uv run macrotelos forecast make --from 2019-01 --to 2019-12 --demo
+          uv run macrotelos forecast make --from 2019-01 --to 2019-12 --demo --benchmarks-only
+          uv run macrotelos forecast make --from 2019-12 --to 2019-12 --demo
           uv run macrotelos forecast scoreable --demo

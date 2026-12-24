@@ -1,7 +1,7 @@
 """Samples, benchmarks and intervals, checked against slower and plainer calculations."""
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from statistics import fmean
 
 import numpy as np
@@ -19,11 +19,24 @@ from macrotelos.forecasting.benchmarks import (
     RollingMean,
 )
 from macrotelos.forecasting.distributions import StudentT, fit_student_t
-from macrotelos.forecasting.models import Model, past_errors, predict
+from macrotelos.forecasting.models import (
+    History,
+    Model,
+    OwnFit,
+    PastFits,
+    Prediction,
+    past_errors,
+    predict,
+    predict_each,
+)
 from macrotelos.forecasting.sample import Floats, Sample, bridged, in_target_units, lagged
 
 ALL = [(measure, model) for measure, models in BENCHMARKS.items() for model in models]
 NAMES = [f"{measure}-{model.name}" for measure, model in ALL]
+
+
+def errors_of(model: Model, sample: Sample, steps: int) -> Floats:
+    return past_errors(model.forecasts(sample, [steps]).values[0], sample, steps)
 
 
 def make_sample(measure: Measure, length: int = 170, seed: int = 1) -> Sample:
@@ -97,15 +110,17 @@ def test_benchmarks_match_a_plain_calculation(measure: Measure, model: Model, st
         plain_target(measure, x, i + steps) - plain(x[: i + 1], steps)
         for i in range(before, len(x) - steps)
     ]
-    assert past_errors(model, sample, steps) == pytest.approx(expected, abs=1e-10)
+    assert errors_of(model, sample, steps) == pytest.approx(expected, abs=1e-10)
 
 
 def uses_only_the_past(model: Model, sample: Sample, steps: int) -> bool:
     """Cut the sample at every date. The forecast from that date must not move."""
-    whole = model.forecasts(sample, steps)
+    whole = model.forecasts(sample, [steps]).values[0]
     for end in range(80, len(sample)):
         cut = Sample(sample.measure, sample.first, sample.figures[:end])
-        if not np.isclose(model.forecasts(cut, steps)[-1], whole[end - 1], rtol=0, atol=1e-11):
+        if not np.isclose(
+            model.forecasts(cut, [steps]).values[0, -1], whole[end - 1], rtol=0, atol=1e-11
+        ):
             return False
     return True
 
@@ -113,8 +128,8 @@ def uses_only_the_past(model: Model, sample: Sample, steps: int) -> bool:
 class Peeking(NoChange):
     """A dishonest method: it quietly uses the next figure."""
 
-    def forecasts(self, sample: Sample, steps: int) -> Floats:
-        return np.append(super().forecasts(sample, steps)[1:], 0.0)
+    def forecasts(self, sample: Sample, steps: Sequence[int], since: int = 0) -> History:
+        return History(np.roll(super().forecasts(sample, steps).values, -1, axis=1))
 
 
 @pytest.mark.parametrize("steps", [1, 5, 14])
@@ -129,7 +144,7 @@ def test_a_method_that_peeks_is_caught() -> None:
 
 def test_no_two_benchmarks_for_a_target_are_the_same() -> None:
     for measure, models in BENCHMARKS.items():
-        made = [m.forecasts(make_sample(measure), 5)[80:] for m in models]
+        made = [m.forecasts(make_sample(measure), [5]).values[0, 80:] for m in models]
         for i, one in enumerate(made):
             for other in made[i + 1 :]:
                 assert (np.abs(one - other) > 1e-6).all()
@@ -139,20 +154,22 @@ def test_why_two_familiar_benchmarks_are_left_out() -> None:
     """They are the others under a new name, as the module says."""
     logs = np.log(make_sample("level").figures)
     drift = 100 * (logs[-1] - logs[0]) / (len(logs) - 1)
-    assert HistoricalMean().forecasts(make_sample("level"), 4)[-1] == pytest.approx(drift)
+    assert HistoricalMean().forecasts(make_sample("level"), [4]).values[0, -1] == pytest.approx(
+        drift
+    )
     prices = make_sample("index")
     longer = np.log(prices.figures).tolist()
     for _ in range(14):
         longer.append(longer[-1] + longer[-12] - longer[-13])
     seasonal = 100 * (longer[-1] - longer[-13])
-    assert NoChange().forecasts(prices, 14)[-1] == pytest.approx(seasonal)
+    assert NoChange().forecasts(prices, [14]).values[0, -1] == pytest.approx(seasonal)
 
 
 def test_a_method_refuses_the_wrong_kind_of_figures() -> None:
     with pytest.raises(ValueError, match="'index', not 'rate'"):
-        BaseEffect().forecasts(make_sample("rate"), 1)
+        BaseEffect().forecasts(make_sample("rate"), [1])
     with pytest.raises(ValueError, match="'level', not 'index'"):
-        RollingMean().forecasts(make_sample("index"), 1)
+        RollingMean().forecasts(make_sample("index"), [1])
 
 
 def test_impossible_settings_are_refused() -> None:
@@ -221,7 +238,7 @@ def test_an_uncollected_month_is_an_input_only() -> None:
     assert predict(BaseEffect(), sample, 5).bridged is True
     assert predict(BaseEffect(), sample, 4).bridged is False
     # It never becomes a past error, as an outcome or as an input.
-    assert len(past_errors(NoChange(), sample, 1)) == len(past_errors(NoChange(), whole, 1)) - 2
+    assert len(errors_of(NoChange(), sample, 1)) == len(errors_of(NoChange(), whole, 1)) - 2
 
 
 def test_two_uncollected_months_in_a_row_are_not_guessed() -> None:
@@ -237,6 +254,56 @@ def test_a_short_sample_gives_no_forecast() -> None:
     assert predict(NoChange(), make_sample("rate", 59 + 41), 1).errors_used == 40
     with pytest.raises(CannotForecastError, match="only 39 past errors"):
         predict(NoChange(), make_sample("rate", 59 + 40), 1)
+
+
+def test_several_steps_together_equal_each_one_alone() -> None:
+    """One call for every horizon must change nothing, including where some horizons fail."""
+    gap = np.array(make_sample("index").figures)
+    gap[-8] = np.nan
+    with_gap = Sample("index", pd.Period("1990-04", "M"), gap)
+    cases = [(model, make_sample(measure)) for measure, model in ALL]
+    cases += [(BaseEffect(), with_gap), (NoChange(), make_sample("rate", 59 + 45))]
+    refused = 0
+    for model, sample in cases:
+        together = predict_each(model, sample, [1, 5, 14, 17])
+        for steps, result in together.items():
+            if isinstance(result, CannotForecastError):
+                refused += 1
+                with pytest.raises(CannotForecastError, match=str(result)):
+                    predict(model, sample, steps)
+            else:
+                assert result == predict(model, sample, steps)
+    assert refused == 2  # 45 dates leave 40 errors at step 5, but only 31 at step 14
+
+
+class Noted(NoChange):
+    """A method that says some of its past fits went wrong."""
+
+    def forecasts(self, sample: Sample, steps: Sequence[int], since: int = 0) -> History:
+        last = len(sample) - 1
+        late = (last - 5, last - 4, last - 1)
+        past = PastFits(tuple(range(since, last)), late[1:], late, late, (since,))
+        return History(super().forecasts(sample, steps).values, OwnFit("x 1", {"a": 1.0}), past)
+
+
+def test_each_forecast_names_only_the_dates_behind_its_own_interval() -> None:
+    """Five steps ahead, the last five dates have no outcome yet, so they gave no past error."""
+    sample = make_sample("rate")  # 170 months
+    found = predict_each(Noted(), sample, [1, 5])
+    near, far = found[1], found[5]
+    assert isinstance(near, Prediction)
+    assert isinstance(far, Prediction)
+    assert near.notes is not None
+    assert far.notes is not None
+    last = sample.last
+    assert near.notes.refits_failed == (str(last - 5), str(last - 4), str(last - 1))
+    assert far.notes.carried == far.notes.refits_failed == (str(last - 5),)
+    assert (near.notes.refits, far.notes.refits) == (near.errors_used, far.errors_used)
+    assert (near.notes.refits_retried, far.notes.refits_retried) == (2, 0)
+    assert far.notes.unfitted == (str(sample.first + 59),)
+    plain = predict_each(NoChange(), sample, [1])[1]
+    assert isinstance(plain, Prediction)
+    assert plain.notes is None
 
 
 # Intervals

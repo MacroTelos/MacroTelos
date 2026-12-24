@@ -68,6 +68,19 @@ class Forecast:
     definition_id: str | None = None
     data_sha256: str | None = None
     credit: str | None = None
+    # Added in step 2B, for models that estimate something. See `FitNotes` for what each one means.
+    # Lists of dates are periods with a space between them.
+    software: str | None = None
+    parameters: str | None = None
+    at_limit: bool | None = None
+    weakly_identified: bool | None = None
+    library_shortfall: float | None = None
+    retried: bool | None = None
+    refits: int | None = None
+    refits_retried: int | None = None
+    refits_failed: str | None = None
+    carried: str | None = None
+    unfitted: str | None = None
 
     @property
     def key(self) -> tuple[str, str, str, str, date, int]:
@@ -77,15 +90,23 @@ class Forecast:
 
     @property
     def fingerprint(self) -> str:
-        """Hash every field. Floats are written out in full, so any change shows."""
+        """Hash every field. Floats are written out in full, so any change shows.
+
+        The fields added in step 2B count only when at least one is filled in. Forecasts stored
+        before they existed therefore keep the fingerprint they were stored with.
+        """
         values = [
             v.astimezone(UTC).isoformat() if isinstance(v, datetime) else v for v in astuple(self)
         ]
+        if all(v is None for v in values[-len(_ADDED) :]):
+            values = values[: -len(_ADDED)]
         return hashlib.sha256(json.dumps(values, default=str).encode()).hexdigest()
 
     def says_the_same(self, other: "Forecast") -> bool:
-        """Compare everything except when it was made and by which copy of the code."""
-        return self == replace(other, made_at=self.made_at, code_sha256=self.code_sha256)
+        """Compare everything except when it was made, and by which code and library versions."""
+        return self == replace(
+            other, made_at=self.made_at, code_sha256=self.code_sha256, software=self.software
+        )
 
 
 _SCHEMA = """
@@ -103,12 +124,19 @@ CREATE TABLE IF NOT EXISTS forecast (
   CHECK ((status = 'made') = (centre IS NOT NULL AND reason = '')),
   CHECK (status IN ('made', 'not_made')));
 """
+# Columns added in step 2B. A file written before then gains them, empty, when it is opened.
+_ADDED = {
+    "software": "TEXT", "parameters": "TEXT", "at_limit": "BOOLEAN",
+    "weakly_identified": "BOOLEAN", "library_shortfall": "DOUBLE", "retried": "BOOLEAN",
+    "refits": "BIGINT", "refits_retried": "BIGINT", "refits_failed": "TEXT", "carried": "TEXT",
+    "unfitted": "TEXT",
+}  # fmt: skip
 _NAMES = tuple(f.name for f in fields(Forecast))
 _NUMBERS = {
     "Float64": ("centre", "scale", "lower_50", "upper_50", "lower_80", "upper_80", "lower_95",
-                "upper_95"),
-    "Int64": ("steps", "df", "errors_used", "sample_figures"),
-    "boolean": ("bridged",),
+                "upper_95", "library_shortfall"),
+    "Int64": ("steps", "df", "errors_used", "sample_figures", "refits", "refits_retried"),
+    "boolean": ("bridged", "at_limit", "weakly_identified", "retried"),
 }  # fmt: skip
 
 
@@ -127,6 +155,8 @@ class ForecastStore:
             ) from error
         self._db.execute("SET TimeZone = 'UTC'")
         self._db.execute(_SCHEMA)
+        for name, kind in _ADDED.items():
+            self._db.execute(f"ALTER TABLE forecast ADD COLUMN IF NOT EXISTS {name} {kind}")
 
     def __enter__(self) -> Self:
         return self

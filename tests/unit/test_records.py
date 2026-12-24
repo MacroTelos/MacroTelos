@@ -30,6 +30,52 @@ NOT_MADE = Forecast(
 )  # fmt: skip
 
 
+ESTIMATED = replace(
+    MADE, model="ar_bic", software="statsmodels 0.15.0", parameters='{"constant": 0.1}',
+    at_limit=False, weakly_identified=True, library_shortfall=1 / 7, retried=False, refits=300,
+    refits_retried=2, refits_failed="1994-03 1994-04", carried="1994-04", unfitted="1994-03",
+)  # fmt: skip
+# The table as step 2A created it. Do not update this: it stands for files that already exist.
+SCHEMA_2A = """
+CREATE TABLE forecast (
+  evidence TEXT NOT NULL, target TEXT NOT NULL, model TEXT NOT NULL, model_version TEXT NOT NULL,
+  origin DATE NOT NULL, horizon BIGINT NOT NULL CHECK (horizon >= 0), kind TEXT NOT NULL,
+  period TEXT NOT NULL, status TEXT NOT NULL, reason TEXT NOT NULL, settings TEXT NOT NULL,
+  unit TEXT NOT NULL, code_sha256 TEXT NOT NULL, made_at TIMESTAMPTZ NOT NULL, steps BIGINT,
+  centre DOUBLE, scale DOUBLE, df BIGINT, lower_50 DOUBLE, upper_50 DOUBLE, lower_80 DOUBLE,
+  upper_80 DOUBLE, lower_95 DOUBLE, upper_95 DOUBLE, errors_used BIGINT, bridged BOOLEAN,
+  sample_first TEXT, sample_last TEXT, sample_figures BIGINT, series_id TEXT, vintage_id TEXT,
+  known_from TIMESTAMPTZ, definition_id TEXT, data_sha256 TEXT, credit TEXT,
+  record_sha256 TEXT NOT NULL,
+  PRIMARY KEY (evidence, target, model, model_version, origin, horizon));
+"""
+# Fingerprints that step 2A gave to MADE and NOT_MADE.
+FINGERPRINTS_2A = (
+    "8d4c9b06f77106eefcd0dd9960ec11039d582a3b00d8f16e4aed3505d6ca2d16",
+    "f0aeba9676df84c984475ac632347937f21730d048020cc61bb675f31cc25c3f",
+)
+
+
+def test_a_file_from_step_2a_still_opens(tmp_path: Path) -> None:
+    """Its records read back whole, still pass their fingerprints, and can sit beside new ones."""
+    path = tmp_path / "old.duckdb"
+    old_fields = [f.name for f in fields(Forecast)][:35]
+    with duckdb.connect(str(path)) as raw:
+        raw.execute("SET TimeZone = 'UTC'")
+        raw.execute(SCHEMA_2A)
+        for record, fingerprint in zip((MADE, NOT_MADE), FINGERPRINTS_2A, strict=True):
+            values = [getattr(record, name) for name in old_fields]
+            raw.execute(
+                f"INSERT INTO forecast VALUES ({', '.join('?' * 36)})", [*values, fingerprint]
+            )
+    with ForecastStore(path) as store:
+        assert store.read() == [NOT_MADE, MADE]
+        assert store.append([MADE, NOT_MADE]) == 0
+        assert store.append([ESTIMATED]) == 1
+    with ForecastStore(path) as store:
+        assert store.read("USA.cpi") == [ESTIMATED, MADE]
+
+
 def test_a_record_comes_back_exactly(tmp_path: Path) -> None:
     path = tmp_path / "new" / "forecasts.duckdb"
     with ForecastStore(path) as store:
@@ -43,6 +89,9 @@ def test_a_record_comes_back_exactly(tmp_path: Path) -> None:
 
 def test_making_the_same_forecast_again_changes_nothing() -> None:
     later = replace(MADE, made_at=MADE.made_at + timedelta(days=9), code_sha256="e" * 64)
+    upgraded = replace(ESTIMATED, software="statsmodels 0.15.1")
+    assert upgraded.says_the_same(ESTIMATED)
+    assert not replace(ESTIMATED, carried="").says_the_same(ESTIMATED)
     with ForecastStore(":memory:") as store:
         store.append([MADE])
         assert store.append([later, NOT_MADE]) == 1
@@ -97,14 +146,14 @@ def test_every_field_counts_towards_the_fingerprint() -> None:
         str: "other",
         int: 12345,
         float: 9.9,
-        bool: True,
         date: date(1999, 1, 1),
         datetime: datetime(1999, 1, 1, tzinfo=UTC),
     }
     for field in fields(Forecast):
-        value = getattr(MADE, field.name)
-        changed: dict[str, Any] = {field.name: other[type(value)]}
-        assert replace(MADE, **changed).fingerprint != MADE.fingerprint, field.name
+        value = getattr(ESTIMATED, field.name)
+        new = not value if isinstance(value, bool) else other[type(value)]
+        changed: dict[str, Any] = {field.name: new}
+        assert replace(ESTIMATED, **changed).fingerprint != ESTIMATED.fingerprint, field.name
 
 
 def test_there_is_no_way_to_change_or_remove_a_record() -> None:

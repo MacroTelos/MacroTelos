@@ -15,6 +15,7 @@ dependencies = [
     "pydantic>=2.14.4,<3",
     "pyyaml>=6.0.5,<7",
     "scipy>=1.18.1,<2",
+    "statsmodels>=0.15,<0.16",
     "typer>=0.29.5,<0.30",
 ]
 
@@ -35,6 +36,7 @@ dev = [
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "pytest-socket>=0.8.1",
+    "pytest-xdist>=3.6",
     "ruff>=0.17.8",
     "types-pyyaml>=6.0.12",
 ]
@@ -65,10 +67,10 @@ ignore = [
 
 [tool.mypy]
 strict = true
-files = ["src", "tests"]
+files = ["src", "tests", "validation"]
 
 [[tool.mypy.overrides]]
-module = "scipy.*" # scipy publishes no types
+module = ["scipy.*", "statsmodels.*"] # these publish no types
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
@@ -90,11 +92,36 @@ skip_covered = true
 
 [tool.importlinter]
 root_package = "macrotelos"
+include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "Commands sit on forecasting, forecasting on data, and data on core"
+name = "Commands sit on forecasting, then data and econometrics side by side, then core"
 type = "layers"
-layers = ["macrotelos.cli", "macrotelos.forecasting", "macrotelos.data", "macrotelos.core"]
+layers = [
+    "macrotelos.cli",
+    "macrotelos.forecasting",
+    "macrotelos.data | macrotelos.econometrics",
+    "macrotelos.core",
+]
+
+[[tool.importlinter.contracts]]
+name = "Only the estimation code uses statsmodels"
+type = "forbidden"
+source_modules = [
+    "macrotelos.cli",
+    "macrotelos.core",
+    "macrotelos.data",
+    "macrotelos.forecasting",
+]
+forbidden_modules = ["statsmodels"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "The estimation code touches no file, network or database"
+type = "forbidden"
+source_modules = ["macrotelos.econometrics"]
+forbidden_modules = ["httpx", "duckdb", "pandas"]
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "Reading what was known can never trigger a download"
@@ -117,6 +144,7 @@ source_modules = [
     "macrotelos.forecasting.distributions",
     "macrotelos.forecasting.models",
     "macrotelos.forecasting.benchmarks",
+    "macrotelos.forecasting.estimated",
 ]
 forbidden_modules = [
     "macrotelos.data",
